@@ -14,7 +14,7 @@ import { setToast } from "@plane/blocks/toast";
 import { renderFormattedDate } from "@plane/utils";
 import { PageHead } from "@/components/core/page-title";
 import { PersonAvatar, StatusBadge } from "@/teamos/components/people/person-avatar";
-import { PersonDialog } from "@/teamos/components/people/person-dialog";
+import { PersonDialog, invited, member } from "@/teamos/components/people/person-dialog";
 import { StructureTable, cell } from "@/teamos/components/structure/common";
 import { useTeamosPeople } from "@/teamos/hooks/use-teamos";
 import { toTeamosError } from "@/teamos/services/api.service";
@@ -34,13 +34,20 @@ function PeoplePage() {
   });
   const people = getPeople(slug);
   const error = getError(slug);
-  const [adding, setAdding] = useState(false);
+  /** The add dialog, open, with who is chosen in it (from a parked login or an invitation), or null. */
+  const [adding, setAdding] = useState<{ preset: string | null } | null>(null);
   const [find, setFind] = useState("");
   const words = find.trim().toLowerCase();
   const shown = (people?.people ?? []).filter(
     (p) => !words || [p.full_name, p.role?.name, p.department?.name].some((text) => text?.toLowerCase().includes(words))
   );
   const profile = (id: string) => `/${slug}/teamos/people/${id}/`;
+  const day = (date: string) => renderFormattedDate(date) ?? date;
+  const membersSettings = (
+    <Link href={`/${slug}/settings/members`} className="text-accent-primary hover:underline">
+      Plane&apos;s workspace settings (Members)
+    </Link>
+  );
 
   return (
     <>
@@ -54,7 +61,13 @@ function PeoplePage() {
             </p>
           </div>
           {people?.can_edit && (
-            <Button variant="primary" size="sm" stretch="auto" label="Add a person" onClick={() => setAdding(true)} />
+            <Button
+              variant="primary"
+              size="sm"
+              stretch="auto"
+              label="Add a person"
+              onClick={() => setAdding({ preset: null })}
+            />
           )}
         </div>
         {!people && error && (
@@ -63,6 +76,11 @@ function PeoplePage() {
           </p>
         )}
         {!people && !error && <p className="text-body-sm-regular text-tertiary">Reading the people…</p>}
+        {people && !people.me_id && (
+          <p role="status" className="max-w-2xl text-body-sm-regular text-secondary">
+            You are not in the org chart: you have no role, manager or team here. Whoever keeps the chart can add you.
+          </p>
+        )}
         {people && (
           <section aria-label="People in the chart" className="flex flex-col gap-3">
             <div className="max-w-xs">
@@ -155,12 +173,80 @@ function PeoplePage() {
           </section>
         )}
         {people?.can_edit && (
+          <section aria-labelledby="people-parked" className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <h2 id="people-parked" className="text-body-md-medium text-primary">
+                Parked logins
+              </h2>
+              <p className="max-w-2xl text-body-sm-regular text-secondary">
+                Members of the workspace who are not in the chart: they can sign in to Plane, but have no place here. A
+                login whose email is on someone&apos;s record is linked by itself, so these are the ones no record
+                names.
+              </p>
+            </div>
+            <StructureTable head={["Member", "Email", ""]} empty="None: every member is in the chart.">
+              {(people.can_be_added ?? []).map((login) => (
+                <tr key={login.user_id}>
+                  <td className={cell}>{login.name}</td>
+                  <td className={cell}>{login.email}</td>
+                  <td className={cell}>
+                    <div className="flex justify-end">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        stretch="auto"
+                        label="Add to the chart"
+                        aria-label={`Add ${login.name} to the chart`}
+                        onClick={() => setAdding({ preset: member(login.user_id) })}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </StructureTable>
+          </section>
+        )}
+        {people?.can_edit && (
+          <section aria-labelledby="people-invited" className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <h2 id="people-invited" className="text-body-md-medium text-primary">
+                Invited, not joined yet
+              </h2>
+              <p className="max-w-2xl text-body-sm-regular text-secondary">
+                People invited to the workspace who are not in the chart. Add them now, and their login is linked when
+                they join. Invite someone in {membersSettings}.
+              </p>
+            </div>
+            <StructureTable head={["Email", "Invited on", ""]} empty="Nobody is waiting to join.">
+              {(people.invited ?? []).map((invitation) => (
+                <tr key={invitation.email}>
+                  <td className={cell}>{invitation.email}</td>
+                  <td className={cell}>{day(invitation.sent_at)}</td>
+                  <td className={cell}>
+                    <div className="flex justify-end">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        stretch="auto"
+                        label="Add to the chart"
+                        aria-label={`Add ${invitation.email} to the chart`}
+                        onClick={() => setAdding({ preset: invited(invitation.email) })}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </StructureTable>
+          </section>
+        )}
+        {people?.can_edit && (
           <PersonDialog
             workspaceSlug={slug}
             people={people}
             person={null}
-            open={adding}
-            onClose={() => setAdding(false)}
+            preset={adding?.preset ?? null}
+            open={!!adding}
+            onClose={() => setAdding(null)}
             onSaved={(added) => {
               setToast({ type: "success", title: `Added ${added.person.full_name} to the chart.` });
               router.push(profile(added.person.id));

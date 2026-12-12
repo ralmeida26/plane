@@ -14,8 +14,9 @@ makes it on its day; an end date takes someone out of the chart from that day on
 them back. Each is a row of the person's history, which their profile shows to them, to whoever is above
 them in the chart, and to whoever may edit it.
 
-A person is added from the members of the workspace who are not in the chart yet: their Plane login is
-linked to them at once, and their picture is that login's own profile picture in Plane.
+A person is added from the members of the workspace who are not in the chart yet (parked logins), whose
+login is linked to them at once, or with the email of someone invited to the workspace, whose login is
+linked when they join (logins.py). Their picture is their login's own profile picture in Plane.
 
 Rebuilt from test-plane's org/orgchart.py (the people endpoints, apply_due_changes and cancel-pending)
 and rolemap.py (preview_person).
@@ -29,6 +30,7 @@ from rest_framework import status
 from rest_framework.response import Response
 
 from . import audit, jobs
+from .logins import check_email, check_login, login_state, lower, members_of, name_of, waiting
 from .models import Person, PersonHistory, Role
 from .models.org import HistoryKind
 from .permissions import workspace_today
@@ -49,20 +51,6 @@ UNPLACED = {
     "manager": None,
     "notes": ["Their role has been retired since they left, so they have no place in the chart."],
 }
-
-
-# ---- Plane's members ----------------------------------------------------------------------------
-def name_of(user):
-    """A member's name as Plane shows it: first and last name, else their display name."""
-    return f"{user.first_name or ''} {user.last_name or ''}".strip() or user.display_name or user.email
-
-
-def members_of(workspace):
-    """{user id: the user} of the workspace's active human members (not the System user)."""
-    rows = WorkspaceMember.objects.filter(
-        workspace=workspace, is_active=True, member__is_active=True, member__is_bot=False
-    ).select_related("member", "member__avatar_asset")
-    return {row.member_id: row.member for row in rows}
 
 
 # ---- reading the request ------------------------------------------------------------------------
@@ -153,6 +141,10 @@ class People:
             # and to the person themself.
             "email": person["email"] if own_view else None,
             "login": name_of(user) if user else None,
+            "login_state": login_state(person, self.members),
+            # For the Login field of the change dialog.
+            "user_id": person["user_id"] if self.can_edit else None,
+            "link_by_email": person["link_by_email"] if self.can_edit else None,
         }
 
     def listing(self):
@@ -164,6 +156,8 @@ class People:
             "can_edit": self.can_edit,
             "edit_refusal": self.access.refusal("can_edit_chart"),
             "today": self.today,
+            # Who reads it, in the chart or not (a parked login, or a workspace admin outside the chart).
+            "me_id": self.me_id,
             "people": [self.view(p) for p in people],
         }
         if self.can_edit:
@@ -201,6 +195,7 @@ class People:
                 ),
                 key=lambda m: m["name"].lower(),
             )
+            out["invited"] = waiting(self.access.workspace, rm, self.members)
         return out
 
     def profile(self, person):
@@ -374,9 +369,11 @@ class PeopleEndpoint(WorkspaceEndpoint):
 
 class PeopleList(PeopleEndpoint):
     """GET .../people/: the people in the chart, and for an editor the roles and the members who can be
-    added. POST .../people/: add a person. Body: user_id (a member not in the chart), full_name (their
-    name in Plane when left out), role_id, reports_to_role_id (only to differ from the role map),
-    start_date (today when left out). ?review=1 checks it and answers {"review": …}."""
+    added (can_be_added: the parked logins; invited: the invitations nobody in the chart has). POST
+    .../people/: add a person. Body: user_id (a member not in the chart) or email (a member's, or that of
+    someone invited), full_name (a member's name in Plane when left out), role_id, reports_to_role_id
+    (only to differ from the role map), start_date (today when left out). ?review=1 checks it and answers
+    {"review": …}."""
 
     def get(self, request, slug):
         return Response(People(self.access).listing(), status=status.HTTP_200_OK)
@@ -385,35 +382,47 @@ class PeopleList(PeopleEndpoint):
     def post(self, request, slug):
         workspace, rolemap = self.editing()
         body = body_of(request)
+        members = members_of(workspace)
         user_id = id_in(body, "user_id")
-        if user_id is None:
-            raise invalid("user_id", "Choose who to add: a member of the workspace who is not in the chart yet.")
-        user = members_of(workspace).get(user_id)
-        if user is None:
+        if user_id is not None:
+            user = check_login(rolemap, user_id, members=members)
+            email, _ = check_email(workspace, rolemap, user.email, members=members)
+        elif body.get("email"):
+            email, user = check_email(workspace, rolemap, body.get("email"), members=members)
+            if user is not None:
+                # The address of a member: theirs is the login.
+                check_login(rolemap, user.id, members=members)
+        else:
             raise invalid(
                 "user_id",
-                "That account is not a member of this workspace: invite them in Plane's workspace settings "
-                "(Members) first, and add them once they have joined.",
+                "Choose who to add: a member of the workspace who is not in the chart yet, or someone invited to it.",
             )
-        already = next((p for p in rolemap.people.values() if p["user_id"] == user_id), None)
-        if already:
-            raise invalid(
-                "user_id", f"{name_of(user)} is already in the chart, as {already['full_name']}.", "conflict", 409
-            )
-        name = name_in(body, "full_name", PERSON_NAME_LIMIT, "person") if body.get("full_name") else name_of(user)
+        if user is not None and not body.get("full_name"):
+            name = name_of(user)
+        else:
+            name = name_in(body, "full_name", PERSON_NAME_LIMIT, "person")
         role_id = id_in(body, "role_id")
         if role_id is None:
             raise invalid("role_id", "Choose the person's role.")
         preview, reports_to = self.placing(body, rolemap, role_id, id_in(body, "reports_to_role_id"))
         start = date_in(body, "start_date") or rolemap.today
         if is_review(request):
-            return Response({"review": {**preview, "starts_on": start if start > rolemap.today else None}})
+            return Response(
+                {
+                    "review": {
+                        **preview,
+                        "starts_on": start if start > rolemap.today else None,
+                        "email": email,
+                        "login": name_of(user) if user else None,
+                    }
+                }
+            )
 
         person = Person.objects.create(
             workspace=workspace,
-            user_id=user_id,
+            user=user,
             full_name=name,
-            email=user.email,
+            email=email,
             role_id=role_id,
             reports_to_role_id=reports_to,
             start_date=start,
@@ -427,16 +436,18 @@ class PeopleList(PeopleEndpoint):
             person.id,
             f'Added {name} as "{preview["role"]["name"]}" in "{preview["department"]["name"]}", '
             + (f"manager {manager['full_name']}" if manager else "reporting to no one")
-            + (f", starting on {start.isoformat()}" if start > rolemap.today else ""),
-            after={"full_name": name, "role": preview["role"]["name"], "start_date": start.isoformat()},
+            + (f", starting on {start.isoformat()}" if start > rolemap.today else "")
+            + ("" if user else f"; their login is linked when {email} joins the workspace"),
+            after={"full_name": name, "role": preview["role"]["name"], "start_date": start.isoformat(), "email": email},
         )
         return self.answer(person.id, status.HTTP_201_CREATED)
 
 
 class PersonDetail(PeopleEndpoint):
-    """GET .../people/<id>/: a person's profile. PATCH: change their name, start date, role, reporting
-    role (with effective_date: a later date keeps it as a planned move) or end date (null brings them
-    back). ?review=1 checks it and answers {"review": …}."""
+    """GET .../people/<id>/: a person's profile. PATCH: change their name, email, login (user_id; null
+    takes it off, and it is not linked again by email), start date, role, reporting role (with
+    effective_date: a later date keeps it as a planned move) or end date (null brings them back).
+    ?review=1 checks it and answers {"review": …}."""
 
     def get(self, request, slug, person_id):
         people = People(self.access)
@@ -460,11 +471,41 @@ class PersonDetail(PeopleEndpoint):
             if start is None:
                 raise invalid("start_date", "Choose the person's start date.")
             fields["start_date"] = start
+        members = members_of(workspace)
+        if "email" in body:
+            given = (body.get("email") or "").strip()
+            if lower(given) != lower(person["email"]):
+                given, _ = check_email(workspace, rolemap, given, person["id"], members)
+                # A new address is a new question: the login that joins with it is linked again.
+                fields["link_by_email"] = True
+            elif not given:
+                raise invalid(
+                    "email", "Type the person's email: that of a member of the workspace, or of someone invited to it."
+                )
+            fields["email"] = given
+        if "user_id" in body:
+            user_id = id_in(body, "user_id")
+            if user_id is not None:
+                check_login(rolemap, user_id, person["id"], members)
+            elif person["user_id"] is not None:
+                # Taken off by hand: it must stay off, or the next read would link it again by email.
+                fields["link_by_email"] = False
+            fields["user_id"] = user_id
         end_changed = "end_date" in body
         end = date_in(body, "end_date") if end_changed else person["end_date"]
         end_changed = end_changed and end != person["end_date"]
         if end is not None and end < start:
             raise invalid("end_date" if end_changed else "start_date", "The end date cannot be before the start date.")
+        login = fields.get("user_id", person["user_id"])
+        old_end = person["end_date"]
+        if end_changed and old_end is not None and old_end <= today and (end is None or end > today):
+            member = WorkspaceMember.objects.filter(workspace=workspace, member_id=login, is_active=True)
+            if login is not None and not member.exists():
+                raise invalid(
+                    "end_date",
+                    f"{person['full_name']}'s login is no longer a member of the workspace: invite them again, "
+                    "or take the login off, to bring them back.",
+                )
 
         placing = "role_id" in body or "reports_to_role_id" in body
         role_id = id_in(body, "role_id") if "role_id" in body else person["role_id"]
@@ -525,7 +566,6 @@ class PersonDetail(PeopleEndpoint):
                 Role.objects.filter(id=role_id, acting_person_id=person["id"]).update(acting_person=None)
         if end_changed:
             fields["end_date"] = end
-            old_end = person["end_date"]
             returning = old_end is not None and old_end <= today and (end is None or end > today)
             if old_end is not None and not returning:
                 # A leaving date that had not come yet, or a past one corrected: the earlier one is withdrawn.
@@ -552,6 +592,13 @@ class PersonDetail(PeopleEndpoint):
             notes.append(f'renamed from "{person["full_name"]}"')
         if fields.get("start_date") not in (None, person["start_date"]):
             notes.append(f"start date changed to {fields['start_date'].isoformat()}")
+        if fields.get("email") not in (None, person["email"]):
+            notes.append(f"email changed to {fields['email']}")
+        if "user_id" in fields and fields["user_id"] != person["user_id"]:
+            if fields["user_id"]:
+                notes.append(f"login linked: {name_of(members[fields['user_id']])}")
+            else:
+                notes.append("login taken off (it is not linked again by email)")
         changed = {key: value for key, value in fields.items() if person.get(key) != value}
         if changed:
             Person.objects.filter(id=person["id"]).update(**changed, updated_at=timezone.now())
