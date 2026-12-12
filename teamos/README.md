@@ -13,7 +13,7 @@ Each feature is rebuilt from the apps Axxion runs today (the test-plane reposito
 - `apps/api/plane/teamos/`: the Django app, with its models, its migrations, the API under `/api/teamos/` and its Celery tasks. It sits inside `plane/` because Plane's backend image copies only that folder.
 - `apps/web/teamos/`: the TeamOS pages in Plane's web app, listed in `apps/web/app/routes/extended.ts`.
 - `apps/admin/teamos/`: the TeamOS settings in God mode.
-- `teamos/` (this folder): the docs, decision records, deploy files, end-to-end tests and the scripts our CI runs (`teamos/ci/`).
+- `teamos/` (this folder): the docs, decision records, deploy files ([deploy/README.md](deploy/README.md) says how to run TeamOS), end-to-end tests and the scripts our CI runs (`teamos/ci/`).
 - `.github/workflows/teamos-*.yml`: our CI. GitHub reads workflows only from `.github/workflows/`.
 
 The company data goes in tables of our own, named `teamos_*`, in Plane's database. Plane's tables are never changed.

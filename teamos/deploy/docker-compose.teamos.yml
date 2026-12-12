@@ -1,0 +1,26 @@
+# TeamOS images for Plane's own self-host compose file, which stays as Plane ships it
+# (deployments/cli/community/docker-compose.yml). Give it after Plane's file:
+#
+#   docker compose -f deployments/cli/community/docker-compose.yml \
+#     -f teamos/deploy/docker-compose.teamos.yml --env-file teamos/deploy/plane.env up -d
+#
+# Only the six services that run our code take our images: web, admin, and the backend image for api,
+# worker, beat-worker and migrator. space, live, proxy, plane-db, plane-redis, plane-mq and plane-minio
+# keep Plane's official images, so the installation has Plane's 13 containers and no more.
+# See teamos/deploy/README.md.
+
+name: teamos
+
+services:
+  web:
+    image: ${TEAMOS_REGISTRY:-local}/teamos-web:${TEAMOS_RELEASE:-dev}
+  admin:
+    image: ${TEAMOS_REGISTRY:-local}/teamos-admin:${TEAMOS_RELEASE:-dev}
+  api:
+    image: ${TEAMOS_REGISTRY:-local}/teamos-backend:${TEAMOS_RELEASE:-dev}
+  worker:
+    image: ${TEAMOS_REGISTRY:-local}/teamos-backend:${TEAMOS_RELEASE:-dev}
+  beat-worker:
+    image: ${TEAMOS_REGISTRY:-local}/teamos-backend:${TEAMOS_RELEASE:-dev}
+  migrator:
+    image: ${TEAMOS_REGISTRY:-local}/teamos-backend:${TEAMOS_RELEASE:-dev}
