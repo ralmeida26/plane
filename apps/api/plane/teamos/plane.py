@@ -13,10 +13,12 @@ from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import (
     Issue,
     IssueActivity,
+    IssueAssignee,
     Label,
     Profile,
     Project,
     ProjectMember,
+    ProjectUserProperty,
     State,
     User,
     UserNotificationPreference,
@@ -40,10 +42,12 @@ __all__ = [
     "Instance",
     "InstanceAdmin",
     "IssueActivity",
+    "IssueAssignee",
     "Label",
     "Profile",
     "Project",
     "ProjectMember",
+    "ProjectUserProperty",
     "SessionStore",
     "State",
     "User",
@@ -51,10 +55,97 @@ __all__ = [
     "Workspace",
     "WorkspaceMember",
     "WorkspaceMemberInvite",
+    "add_project_member",
     "base_host",
+    "create_work_item",
     "get_configuration_value",
     "invalidate_cache_directly",
     "log_exception",
     "validate_html_content",
     "workspace_invitation",
 ]
+
+
+def create_work_item(actor, project, data, origin=None):
+    """A work item made as Plane's own create request makes it (IssueViewSet.create in
+    app/views/issue/base.py): its serializer, then the activity, webhook and description-version tasks it
+    queues, so Plane's history, notifications and webhooks see it as any other. data is what Plane's
+    create request takes (name, description_html, state_id, priority, assignee_ids, label_ids, parent_id,
+    start_date, target_date). No default assignee is added: a task without an owner waits in its queue.
+    Plane's serializer and tasks are imported here, not at the top: Plane's views import TeamOS modules."""
+    import json
+
+    from crum import impersonate
+    from django.core.serializers.json import DjangoJSONEncoder
+    from django.utils import timezone
+
+    from plane.app.serializers import IssueCreateSerializer
+    from plane.bgtasks.issue_activities_task import issue_activity
+    from plane.bgtasks.issue_description_version_task import issue_description_version_task
+    from plane.bgtasks.webhook_task import model_activity
+
+    serializer = IssueCreateSerializer(
+        data=data,
+        context={"project_id": project.id, "workspace_id": project.workspace_id, "default_assignee_id": None},
+    )
+    serializer.is_valid(raise_exception=True)
+    # Plane's models take who made them from the request's user (crum); the system user has no request.
+    with impersonate(actor):
+        serializer.save()
+    issue = serializer.instance
+    requested = json.dumps(data, cls=DjangoJSONEncoder)
+    issue_activity.delay(
+        type="issue.activity.created",
+        requested_data=requested,
+        actor_id=str(actor.id),
+        issue_id=str(issue.id),
+        project_id=str(project.id),
+        current_instance=None,
+        epoch=int(timezone.now().timestamp()),
+        notification=True,
+        origin=origin,
+    )
+    model_activity.delay(
+        model_name="issue",
+        model_id=str(issue.id),
+        requested_data=data,
+        current_instance=None,
+        actor_id=actor.id,
+        slug=project.workspace.slug,
+        origin=origin,
+    )
+    issue_description_version_task.delay(
+        updated_issue=requested, issue_id=str(issue.id), user_id=actor.id, is_creating=True
+    )
+    return issue
+
+
+def add_project_member(project, user, role):
+    """A member of the project, as Plane's own add-members request makes one (ProjectMemberViewSet.create
+    in app/views/project/member.py): a ProjectMember row, or the one they had made active again with the
+    role, and the person's ProjectUserProperty, placed first in their sidebar. An active member keeps
+    the role they have."""
+    from django.db.models import Min
+
+    member = ProjectMember.objects.filter(project=project, member=user).first()
+    if member is not None:
+        if not member.is_active:
+            member.is_active, member.role = True, role
+            member.save(update_fields=["is_active", "role"])
+    else:
+        # bulk_create, as Plane's view: ProjectMember.save() would add a second ProjectUserProperty for someone
+        # who had one.
+        ProjectMember.objects.bulk_create(
+            [ProjectMember(project=project, member=user, role=role, workspace_id=project.workspace_id)]
+        )
+    if not ProjectUserProperty.objects.filter(project=project, user=user).exists():
+        lowest = ProjectUserProperty.objects.filter(workspace_id=project.workspace_id, user=user).aggregate(
+            lowest=Min("sort_order")
+        )["lowest"]
+        ProjectUserProperty.objects.create(
+            project=project,
+            user=user,
+            workspace_id=project.workspace_id,
+            sort_order=lowest - 10000 if lowest is not None else 65535,
+        )
+    return member

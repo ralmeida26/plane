@@ -38,6 +38,7 @@ from .models import (
 )
 from .models.base import Priority
 from .models.flow import WEEKDAYS, Frequency, TransitionTrigger
+from .plane import Label
 from .views import WorkspaceEndpoint
 
 NAME_LIMIT, DESCRIPTION_LIMIT, TITLE_LIMIT = 120, 1000, 255
@@ -349,7 +350,21 @@ def clean(access, body, current=None):
 
 
 # ---- writing --------------------------------------------------------------------------------------
+def rename_label(task_type, name):
+    """A type's Plane label is renamed with it, unless its project has another label of that name."""
+    label = task_type.label
+    if label is None or label.name == name:
+        return
+    if Label.objects.filter(project_id=label.project_id, name__iexact=name).exclude(id=label.id).exists():
+        task_type.label = None
+        return
+    label.name = name
+    label.save(update_fields=["name", "updated_at"])
+
+
 def save(access, task_type, values):
+    if task_type.pk is not None:
+        rename_label(task_type, values["name"])
     for key in ("name", "description", "default_department_id", "default_priority", "turnaround_days"):
         setattr(task_type, key, values[key])
     task_type.save()

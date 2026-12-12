@@ -8,6 +8,8 @@ from django.urls import path, re_path
 from .people import Chart, PeopleList, PersonDetail, PlannedMove
 from .intake_templates import IntakeTemplateDetail, IntakeTemplateList
 from .task_types import TaskTypeDetail, TaskTypeList
+from .tasks_project import TasksProjectEndpoint
+from .work_tasks import IntakeSubmit, TaskList
 from .work_item_templates import TemplateDetail, TemplateList
 from .views import (
     AuditEndpoint,
@@ -101,6 +103,14 @@ urlpatterns = [
         "workspaces/<str:slug>/intake-templates/<uuid:template_id>/",
         IntakeTemplateDetail.as_view(),
         name="teamos-intake-template",
+    ),
+    # The Tasks project, tasks and intakes (tasks_project.py, work_tasks.py)
+    path("workspaces/<str:slug>/tasks/project/", TasksProjectEndpoint.as_view(), name="teamos-tasks-project"),
+    path("workspaces/<str:slug>/tasks/", TaskList.as_view(), name="teamos-tasks"),
+    path(
+        "workspaces/<str:slug>/intake-templates/<uuid:template_id>/submit/",
+        IntakeSubmit.as_view(),
+        name="teamos-intake-submit",
     ),
     # People (people.py)
     path("workspaces/<str:slug>/chart/", Chart.as_view(), name="teamos-chart"),
