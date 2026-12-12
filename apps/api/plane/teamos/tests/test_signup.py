@@ -4,7 +4,9 @@
 """Sign-up by invitation only and sign-in by unique code (signup.py), through Plane's own email step and
 code request, with God mode's Authentication settings as a TeamOS installation starts."""
 
+import datetime
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.core.cache import cache
@@ -13,7 +15,8 @@ from rest_framework.test import APIClient
 
 from plane.db.models import User, Workspace, WorkspaceMember, WorkspaceMemberInvite
 from plane.license.models import Instance, InstanceAdmin, InstanceConfiguration
-from plane.teamos.signup import INVITATION_REQUIRED, NOT_A_MEMBER, NOT_A_MEMBER_ANY_MORE
+from plane.teamos import jobs
+from plane.teamos.signup import INVITATION_EXPIRED, INVITATION_REQUIRED, NOT_A_MEMBER, NOT_A_MEMBER_ANY_MORE
 
 EMAIL_CHECK = "/auth/email-check/"
 MAGIC_GENERATE = "/auth/magic-generate/"
@@ -61,10 +64,21 @@ def account(email, *, password=False):
     return User.objects.create(email=email, username=email.split("@")[0], is_password_autoset=not password)
 
 
-def invite(workspace, email, *, accepted=False):
-    return WorkspaceMemberInvite.objects.create(
+def invite(workspace, email, *, accepted=False, days_ago=0):
+    """An invitation, sent so many days ago (one is valid for 7)."""
+    made = WorkspaceMemberInvite.objects.create(
         workspace=workspace, email=email, token=email, role=15, accepted=accepted
     )
+    WorkspaceMemberInvite.objects.filter(pk=made.pk).update(
+        created_at=timezone.now() - datetime.timedelta(days=days_ago)
+    )
+    made.refresh_from_db()
+    return made
+
+
+def expired_day(invitation):
+    moment = (invitation.created_at + datetime.timedelta(days=7)).astimezone(ZoneInfo("UTC"))
+    return f"{moment.day} {moment:%B %Y}"
 
 
 def check(email, client=None):
@@ -72,9 +86,11 @@ def check(email, client=None):
     return answer.status_code, answer.json()
 
 
-def refused(email, reason_code):
+def refused(email, reason_code, expired=None):
     """What the email step answers when it refuses: Plane's "sign up disabled", with the reason."""
     sentences = {
+        INVITATION_EXPIRED: f"The invitation for {email} expired on {expired}. Invitations are valid for 7 days: "
+        "ask an admin of the workspace to send it again.",
         INVITATION_REQUIRED: f"{email} has not been invited. New accounts are created by invitation only: ask an "
         "admin of the workspace to invite this address, then sign up with it.",
         NOT_A_MEMBER: f"{email} has an account, but it is not a member of a workspace and has not been invited. "
@@ -135,6 +151,39 @@ class TestInvitationOnly:
         WorkspaceMember.objects.create(workspace=workspace, member=member, role=15, is_active=False)
         invite(workspace, "gone@teamos.invalid")
         assert check("gone@teamos.invalid") == (200, {"existing": True, "status": "MAGIC_CODE"})
+
+    def test_an_expired_invitation_is_refused_with_the_day_it_expired(self, instance, workspace):
+        invitation = invite(workspace, STRANGER, days_ago=8)
+        expected = refused(STRANGER, INVITATION_EXPIRED, expired_day(invitation))
+        assert check(STRANGER) == expected
+        # Once the job has removed it, the audit trail still tells.
+        assert jobs.run_for(workspace, ["remove expired invitations"]) == {"remove expired invitations": 1}
+        assert not WorkspaceMemberInvite.objects.filter(email=STRANGER).exists()
+        assert check(STRANGER) == expected
+
+    def test_an_invitation_on_its_last_day_still_counts(self, instance, workspace):
+        invite(workspace, STRANGER, days_ago=6)
+        assert check(STRANGER) == (200, {"existing": False, "status": "MAGIC_CODE"})
+
+    def test_an_account_whose_invitation_expired_is_told_so(self, instance, workspace):
+        account("alone@teamos.invalid")
+        invitation = invite(workspace, "alone@teamos.invalid", days_ago=9)
+        assert check("alone@teamos.invalid") == refused(
+            "alone@teamos.invalid", INVITATION_EXPIRED, expired_day(invitation)
+        )
+
+    def test_a_removed_member_is_told_that_first(self, instance, workspace):
+        member = account("gone@teamos.invalid")
+        WorkspaceMember.objects.create(workspace=workspace, member=member, role=15, is_active=False)
+        invite(workspace, "gone@teamos.invalid", days_ago=9)
+        assert check("gone@teamos.invalid") == refused("gone@teamos.invalid", NOT_A_MEMBER_ANY_MORE)
+
+    def test_no_code_is_mailed_for_an_expired_invitation(self, instance, workspace):
+        invitation = invite(workspace, STRANGER, days_ago=8)
+        with patch(MAIL_CODE) as mail:
+            answer = APIClient().post(MAGIC_GENERATE, {"email": STRANGER}, format="json")
+        assert (answer.status_code, answer.json()) == refused(STRANGER, INVITATION_EXPIRED, expired_day(invitation))
+        mail.assert_not_called()
 
     def test_someone_signed_in_may_check_a_new_address(self, instance, workspace):
         signed_in = APIClient()

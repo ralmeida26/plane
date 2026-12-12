@@ -311,3 +311,23 @@ export type TTeamosAuditEntry = {
 
 /** A page of the audit trail; next_before reads the page below it, and is null on the last. */
 export type TTeamosAuditPage = { entries: TTeamosAuditEntry[]; next_before: string | null };
+
+/** An invitation of the workspace (GET …/invitations/): when it was sent, and when it expires. */
+export type TTeamosPendingInvitation = {
+  id: string;
+  email: string;
+  role: number;
+  sent_at: string;
+  expires_at: string;
+  expired: boolean;
+};
+
+/** GET …/invitations/: the workspace's invitations, newest first, and how many days one is valid for. */
+export type TTeamosInvitations = { valid_days: number; invitations: TTeamosPendingInvitation[] };
+
+/** POST …/invitations/<id>/resend/: the new invitation, and what to tell the admin. */
+export type TTeamosResentInvitation = {
+  invitation: TTeamosPendingInvitation;
+  valid_days: number;
+  message: string;
+};

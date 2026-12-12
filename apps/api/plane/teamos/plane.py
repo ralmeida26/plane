@@ -8,6 +8,8 @@ ours that uses it. Users are referred to with settings.AUTH_USER_MODEL, as Plane
 """
 
 from plane.app.permissions import ROLE
+from plane.authentication.adapter.error import AUTHENTICATION_ERROR_CODES, AuthenticationException
+from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import (
     Issue,
     IssueActivity,
@@ -23,10 +25,14 @@ from plane.db.models import (
 )
 from plane.db.models.session import SessionStore
 from plane.license.models import Instance, InstanceAdmin
+from plane.license.utils.instance_value import get_configuration_value
 from plane.utils.cache import invalidate_cache_directly
+from plane.utils.host import base_host
 from plane.utils.exception_logger import log_exception
 
 __all__ = [
+    "AUTHENTICATION_ERROR_CODES",
+    "AuthenticationException",
     "ROLE",
     "Issue",
     "Instance",
@@ -42,8 +48,11 @@ __all__ = [
     "Workspace",
     "WorkspaceMember",
     "WorkspaceMemberInvite",
+    "base_host",
+    "get_configuration_value",
     "invalidate_cache_directly",
     "log_exception",
+    "workspace_invitation",
 ]
 
 

@@ -9,7 +9,7 @@ import logging
 
 from celery import shared_task
 
-from . import hooks, jobs, logins, people  # noqa: F401 (logins and people register their jobs)
+from . import hooks, invitations, jobs, logins, people  # noqa: F401 (invitations, logins and people register their jobs)
 
 log = logging.getLogger("plane.teamos")
 
