@@ -66,3 +66,91 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: teamos/ci/scan-secrets.sh "$BASE" "$HEAD"
+
+  # The jobs below check the pull request merged into main (actions/checkout's default for pull requests).
+
+  # Plane's API test suite, and ours beside it, in Plane's own test stack (docker-compose-test.yml, as
+  # Plane's AGENTS.md runs it). Plane's own pull request workflow only lints the API.
+  api-tests:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      # The test stack reads apps/api/.env; Plane's example file has no secrets, and the tests need none.
+      - name: Make apps/api/.env from Plane's example
+        run: cp apps/api/.env.example apps/api/.env
+
+      - name: Run the API tests
+        run: docker compose -f docker-compose-test.yml up --build --abort-on-container-exit --exit-code-from api-tests
+
+      - name: Remove the test stack
+        if: always()
+        run: docker compose -f docker-compose-test.yml down -v
+
+  types:
+    name: Type checks (web, admin)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: "--max-old-space-size=4096"
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+
+      - name: Enable pnpm
+        run: corepack enable pnpm
+
+      - name: Find the pnpm store
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v5
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-store-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # check:types builds the packages web and admin use first (turbo.json: dependsOn ^build).
+      - name: Check the types of web and admin
+        run: pnpm turbo run check:types --filter=web --filter=admin
+
+  # The three images we will deploy, built from Plane's own Dockerfiles and not pushed anywhere.
+  # The backend image runs api, worker, beat-worker and migrator.
+  images:
+    name: Image (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: web
+            context: .
+            dockerfile: apps/web/Dockerfile.web
+          - image: admin
+            context: .
+            dockerfile: apps/admin/Dockerfile.admin
+          - image: backend
+            context: apps/api
+            dockerfile: apps/api/Dockerfile.api
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the ${{ matrix.image }} image
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: false
+          cache-from: type=gha,scope=teamos-${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=teamos-${{ matrix.image }}
