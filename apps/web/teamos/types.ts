@@ -274,3 +274,40 @@ export type TTeamosErrorBody = {
   rule?: string;
   fields?: Record<string, string>;
 };
+
+/** A person on My chart: in the chart today. */
+export type TTeamosChartCard = TTeamosPersonCard & {
+  level: { id: string; name: string; rank: number | null };
+  /** Who they report to today; null at the top of the chart. */
+  manager_id: string | null;
+};
+
+/** A department on My chart: its path from the top, and who leads it today. */
+export type TTeamosChartDepartment = { id: string; name: string; path: string[]; lead_person_id: string | null };
+
+/** GET …/chart/: the org chart of today, and the reader's own place in it (null when they are not in it). */
+export type TTeamosChart = {
+  today: string;
+  can_edit: boolean;
+  me_id: string | null;
+  people: TTeamosChartCard[];
+  departments: TTeamosChartDepartment[];
+};
+
+/** A row of the audit trail (GET …/audit/), newest first. */
+export type TTeamosAuditEntry = {
+  id: string;
+  at: string;
+  /** Who made the change; "System" for TeamOS itself. */
+  actor: { id: string | null; name: string };
+  area: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  summary: string;
+  before: unknown;
+  after: unknown;
+};
+
+/** A page of the audit trail; next_before reads the page below it, and is null on the last. */
+export type TTeamosAuditPage = { entries: TTeamosAuditEntry[]; next_before: string | null };
