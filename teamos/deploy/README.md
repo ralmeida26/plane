@@ -28,7 +28,7 @@ That is Plane's 13 containers and no more. The Compose project is named `teamos`
    ```
 
    It copies `plane.env.example` (Plane's own `variables.env`, plus our settings) and fills in:
-   - `APP_RELEASE`: the Plane release this repository is built on, from `package.json` (`v1.5.0` now). Never set it to `stable`: that is Plane's newest release, and `space`, `live` and `proxy` must run the same Plane version as our images.
+   - `APP_RELEASE`: the Plane release this repository is built on, from the `version` in `package.json`. Never set it to `stable`: that is Plane's newest release, and `space`, `live` and `proxy` must run the same Plane version as our images.
    - `SECRET_KEY`, `LIVE_SERVER_SECRET_KEY`, `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`: fresh random values, printed nowhere.
 
    It refuses to overwrite an existing `plane.env`, because the database and the queue already use its passwords. Then, in `plane.env`, set `APP_DOMAIN` and `WEB_URL`, and `LISTEN_HTTP_PORT` and `LISTEN_HTTPS_PORT` if ports 80 and 443 are taken. `TEAMOS_RELEASE` is the tag the images were built with (`dev` by default), and `TEAMOS_REGISTRY` where they come from (`local` for images built on this machine).
