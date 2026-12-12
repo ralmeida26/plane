@@ -341,6 +341,7 @@ export type TTeamosResentInvitation = {
 
 /** GET …/instance-admins/: the members who are instance admins, whose place in the workspace is locked. */
 export type TTeamosInstanceAdmins = { user_ids: string[]; is_super_user?: boolean };
+
 /** GET /api/teamos/workspaces/<slug>/designations/: each member's role in the chart (apps/api/plane/teamos/designations.py). */
 export type TTeamosDesignations = {
   can_assign: boolean;
@@ -352,3 +353,82 @@ export type TTeamosDesignations = {
 
 /** A member brought back by Reactivate (apps/api/plane/teamos/members.py). */
 export type TTeamosReactivated = { id: string; member_id: string; role: number; is_active: boolean };
+
+/** A field a work item template asks for: one of the workspace's fields, required or not. */
+export type TTeamosTemplateField = {
+  field_id: string;
+  key: string;
+  label: string;
+  type: "text" | "number" | "date" | "choice";
+  required: boolean;
+  options: { id: string; label: string }[];
+};
+
+/** A role of the org chart with who holds it today, for a template's assignee rule. */
+export type TTeamosTemplateRole = {
+  id: string;
+  name: string;
+  department: string | null;
+  holders: { user_id: string | null; name: string; in_project: boolean }[];
+};
+
+/** A work item template of a project (apps/api/plane/teamos/work_item_templates.py). */
+export type TTeamosTemplate = {
+  id: string;
+  project_id: string;
+  name: string;
+  about: string | null;
+  is_default: boolean;
+  title: string | null;
+  description_html: string | null;
+  state_id: string | null;
+  priority: string | null;
+  label_ids: string[];
+  assignee_ids: string[];
+  assignee_required: boolean;
+  assignee_role_ids: string[];
+  assignee_roles: TTeamosTemplateRole[];
+  /** The user ids its role rule lets be assigned; null means anyone. */
+  assignee_allowed: string[] | null;
+  fields: TTeamosTemplateField[];
+  created_at: string;
+  updated_at: string;
+  updated_by_name: string | null;
+};
+
+/** GET …/projects/<id>/templates/: the project's templates, and what they may choose from. */
+export type TTeamosTemplates = {
+  project: { id: string; name: string; identifier: string };
+  can_edit: boolean;
+  templates: TTeamosTemplate[];
+  options: {
+    states: { id: string; name: string; group: string; color: string; is_default: boolean }[];
+    labels: { id: string; name: string; color: string }[];
+    people: { id: string; name: string; display_name: string; role: number }[];
+    roles: TTeamosTemplateRole[];
+    fields: {
+      id: string;
+      key: string;
+      label: string;
+      type: TTeamosTemplateField["type"];
+      options: { id: string; label: string }[];
+    }[];
+  };
+  field_types: Record<TTeamosTemplateField["type"], string>;
+};
+
+/** What a template editor sends: a field is one of the workspace's (field_id) or a new one (label, type, options). */
+export type TTeamosTemplateInput = {
+  name: string;
+  about: string | null;
+  is_default: boolean;
+  title: string | null;
+  description_html: string | null;
+  state_id: string | null;
+  priority: string | null;
+  label_ids: string[];
+  assignee_ids: string[];
+  assignee_required: boolean;
+  assignee_role_ids: string[];
+  fields: { field_id?: string; label?: string; type?: string; options?: string[]; required: boolean }[];
+};
