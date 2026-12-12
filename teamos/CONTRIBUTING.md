@@ -1,0 +1,87 @@
+# Contributing to TeamOS
+
+Read this before changing anything in this repository. It covers what Plane's own `CONTRIBUTING.md` does not: where TeamOS code goes, how to change one of Plane's files, and how to write commits.
+
+## The rules
+
+1. **Our code goes in our own folders**, listed in [README.md](README.md#where-teamos-code-lives).
+2. **Change Plane's own files only where TeamOS needs it, and mark every change** with `TEAMOS:` (below).
+3. **Never change Plane's tables or Plane's migration files.** TeamOS data goes in tables of our own, named `teamos_*`, made by migrations in `apps/api/plane/teamos/migrations/`. Extra data about a Plane item (a work item, a project, a member) goes in our own table that points at it.
+4. **Never copy Plane's data.** Read it where it is, through Plane's models. Every use of Plane's models goes through one module, `apps/api/plane/teamos/plane.py`, so a model or field that Plane renames breaks one file.
+5. **Write Plane's data through Plane's own code** (its serializers, and its activity task queued after the commit), so Plane's activity log and notifications still see the change.
+6. **Show the real reason for a refusal** on screen, never a generic error.
+7. **No secrets in the repository.** Keep them in env files that git ignores, and put only the variable's name in the example file.
+8. **Tests and docs go in the same pull request** as the change they describe.
+
+## Marking a change to a Plane file
+
+Every line we add or change in a file outside our folders carries `TEAMOS:` in a comment, followed by the reason. A merge of Plane's next release can only conflict on those lines, so the marker tells the person merging what is ours and why.
+
+One line: the marker at the end of it.
+
+```python
+INSTALLED_APPS = [
+    # ... Plane's apps ...
+    "plane.teamos",  # TEAMOS: the TeamOS Django app
+]
+```
+
+Several lines: a block between `TEAMOS: begin (reason)` and `TEAMOS: end`.
+
+```tsx
+{/* TEAMOS: begin (the TeamOS pages in Plane's sidebar) */}
+<TeamosSidebarItems />
+{/* TEAMOS: end */}
+```
+
+A line of Plane's that we change: comment it out inside a block and put ours under it, so the next merge shows both.
+
+```python
+# TEAMOS: begin (TeamOS shows 50 items, not 20)
+# PAGE_SIZE = 20
+PAGE_SIZE = 50
+# TEAMOS: end
+```
+
+Keep each change small. When a screen needs a lot of new behaviour, put it in a component or function in our folder and call it from one marked line, instead of growing Plane's file.
+
+A file that cannot hold a comment (JSON, for example) cannot carry the marker: name the file and the reason in the pull request.
+
+## New files of ours
+
+New `.py`, `.ts` and `.tsx` files in our folders start with this header, in the file's comment style:
+
+```
+Copyright (c) 2026-present Axxion and contributors
+SPDX-License-Identifier: AGPL-3.0-only
+```
+
+Plane's own files keep Plane's header (`COPYRIGHT.txt`). Plane's copyright check runs only on pull requests to `preview`, so it does not check ours.
+
+## Branches and pull requests
+
+- Branch from `main`, and name the branch `teamos/<short-description>`: 2 to 5 words in kebab-case about the outcome, for example `teamos/add-org-chart-models`. Plane's own branches never start with `teamos/`.
+- Open the pull request against `main`. Plane's own work goes to `preview`; ours never does.
+- One change per pull request, small enough to review in one sitting.
+- Our pull requests are squash-merged, so the title becomes the commit subject and follows the format below.
+- A pull request that merges a Plane release is merged with a merge commit, never squashed (see [Upgrading Plane](README.md#upgrading-plane)).
+
+## Commit messages
+
+We use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
+
+- **Subject:** an imperative verb in lower case, no full stop at the end, at most 72 characters, one change per commit.
+- **Body** (optional): what changed and why, wrapped at 72 characters, after a blank line.
+- **Types:** `feat`, `fix`, `docs`, `test`, `build`, `ci`, `chore`, `refactor`, `perf`, `revert`.
+- **Scopes:** `api`, `web`, `admin`, `deploy`, `e2e`, `adr`, `db`, `tools`, or a feature area: `org`, `gov`, `templates`, `tasks`, `rules`, `notify`, `settings`, `dashboard`, `surveyor`, `kpi`. Leave the scope out for a change across several areas.
+
+Examples:
+
+```
+feat(api): add the teamos Django app with its own URLs
+feat(org): add and edit people with a review step, profile and image
+fix(rules): keep the scheduler's place across restarts
+docs(adr): record the decisions made so far
+```
+
+These rules apply to our commits only. Plane's history, merged from `upstream`, keeps Plane's own messages.
