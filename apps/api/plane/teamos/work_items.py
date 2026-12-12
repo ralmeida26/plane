@@ -25,7 +25,7 @@ from django.db import transaction
 from rest_framework import status
 from rest_framework.response import Response
 
-from . import field_values
+from . import create_rules, field_values
 from .errors import TeamosError
 from .models import FieldValue, WorkItemTemplate, WorkItemTemplateField
 from .plane import ROLE, Issue, Project, ProjectMember
@@ -70,7 +70,9 @@ def refusal(message, status_code=status.HTTP_400_BAD_REQUEST, code=INVALID):
 
 
 def template_fields(template):
-    return [use.field for use in WorkItemTemplateField.objects.filter(template=template).select_related("field")]
+    """[(field, required)] of the template, in its order."""
+    uses = WorkItemTemplateField.objects.filter(template=template).select_related("field")
+    return [(use.field, use.required) for use in uses]
 
 
 def template_for(project, template_id):
@@ -81,8 +83,13 @@ def template_for(project, template_id):
     return templates.filter(is_default=True).first()
 
 
-def check_create(request, project):
-    """(None, Fields) for a new work item of the project, or (a 400 Response with the reason, None)."""
+def check_create(request, project, api=False):
+    """(None, Fields) for a new work item of the project, or (a Response with the reason, None): 403 when the
+    org chart does not let the person create tickets, 400 when a value does not fit or the template's rules are
+    not met (create_rules.py). api: the public API's request, which names assignees as "assignees"."""
+    access = create_rules.access_of(request.user, project.workspace)
+    if refusal_ := create_rules.refuse_work_item(access):
+        return refusal_, None
     given = request.data.get("teamos") if hasattr(request.data, "get") else None
     if given is None:
         given = {}
@@ -105,7 +112,8 @@ def check_create(request, project):
         if values:
             return refusal(f"The {project.name} project has no template here, so the work item has no fields."), None
         return None, Fields(None, [])
-    fields = template_fields(template)
+    uses = template_fields(template)
+    fields = [field for field, _ in uses]
     by_key = {field.key: field for field in fields}
     unknown = [key for key in values if key not in by_key]
     if unknown:
@@ -122,6 +130,10 @@ def check_create(request, project):
             problems.append(str(problem))
     if problems:
         return refusal("Work item not created: " + " ".join(problems)), None
+    missing = [field.label for (field, required), (_, columns) in zip(uses, rows) if required and not columns]
+    assignees = create_rules.effective_assignees(project, request.data, api)
+    if refusal_ := create_rules.template_refusal(access, project, template, missing, assignees):
+        return refusal_, None
     return None, Fields(template, rows)
 
 

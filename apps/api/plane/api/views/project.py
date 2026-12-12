@@ -76,6 +76,7 @@ from plane.utils.openapi import (
     ARCHIVED_RESPONSE,
     UNARCHIVED_RESPONSE,
 )
+from plane.teamos import create_rules as teamos_create_rules  # TEAMOS: "Create projects"
 
 
 class ProjectListCreateAPIEndpoint(BaseAPIView):
@@ -233,6 +234,8 @@ class ProjectListCreateAPIEndpoint(BaseAPIView):
         """
         try:
             workspace = Workspace.objects.get(slug=slug)
+            if teamos_refusal := teamos_create_rules.refuse_project(request.user, workspace):  # TEAMOS: org chart
+                return teamos_refusal  # TEAMOS: "Create projects: No"
 
             serializer = ProjectCreateSerializer(data={**request.data}, context={"workspace_id": workspace.id})
 

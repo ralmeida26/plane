@@ -163,6 +163,7 @@ from plane.utils.openapi import (
     WORKSPACE_NOT_FOUND_RESPONSE,
 )
 from plane.bgtasks.work_item_link_task import crawl_work_item_link_title
+from plane.teamos import work_items as teamos_work_items  # TEAMOS: the template's fields and rules
 
 
 def user_has_issue_permission(user_id, project_id, issue=None, allowed_roles=None, allow_creator=True):
@@ -539,6 +540,12 @@ class IssueListCreateAPIEndpoint(BaseAPIView):
         """
         project = Project.objects.get(pk=project_id)
 
+        # TEAMOS: begin (the org chart's "Create tickets", the template's fields and rules)
+        teamos_refusal, teamos_fields = teamos_work_items.check_create(request, project, api=True)
+        if teamos_refusal:
+            return teamos_refusal
+        # TEAMOS: end
+
         serializer = IssueSerializer(
             data=request.data,
             context={
@@ -574,6 +581,7 @@ class IssueListCreateAPIEndpoint(BaseAPIView):
                 )
 
             serializer.save()
+            teamos_work_items.store(teamos_fields, serializer.instance)  # TEAMOS: its field values
 
             # Track the issue
             issue_activity.delay(

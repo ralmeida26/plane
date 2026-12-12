@@ -42,6 +42,7 @@ from plane.db.models import (
 )
 from plane.db.models.intake import IntakeIssueStatus
 from plane.utils.host import base_host
+from plane.teamos import create_rules as teamos_create_rules  # TEAMOS: "Create projects"
 from plane.utils.order_queryset import PROJECT_ORDER_BY_ALLOWLIST, sanitize_order_by
 
 
@@ -258,6 +259,8 @@ class ProjectViewSet(BaseViewSet):
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     def create(self, request, slug):
         workspace = Workspace.objects.get(slug=slug)
+        if teamos_refusal := teamos_create_rules.refuse_project(request.user, workspace):  # TEAMOS: org chart
+            return teamos_refusal  # TEAMOS: "Create projects: No"
 
         serializer = ProjectSerializer(data={**request.data}, context={"workspace_id": workspace.id})
         if serializer.is_valid():
