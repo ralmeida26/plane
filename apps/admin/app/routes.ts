@@ -6,6 +6,7 @@
 
 import { index, layout, route } from "@react-router/dev/routes";
 import type { RouteConfig } from "@react-router/dev/routes";
+import { teamosAdminRoutes } from "../teamos/routes"; // TEAMOS: our God mode pages (apps/admin/teamos/routes.ts)
 
 export default [
   layout("./(all)/(home)/layout.tsx", [index("./(all)/(home)/page.tsx")]),
@@ -21,6 +22,7 @@ export default [
     route("authentication/gitea", "./(all)/(dashboard)/authentication/gitea/page.tsx"),
     route("ai", "./(all)/(dashboard)/ai/page.tsx"),
     route("image", "./(all)/(dashboard)/image/page.tsx"),
+    ...teamosAdminRoutes, // TEAMOS: our God mode pages, beside God mode's own
   ]),
   // Catch-all route for 404 handling - must be last
   route("*", "./components/404.tsx"),

@@ -7,6 +7,7 @@
 // local imports
 import { coreSidebarMenuLinks } from "./core";
 import type { TSidebarMenuItem } from "./types";
+import { TEAMOS_SIDEBAR_MENU_LINKS } from "@/teamos/menu"; // TEAMOS: our entries in the menu
 
 export function useSidebarMenu(): TSidebarMenuItem[] {
   return [
@@ -16,5 +17,6 @@ export function useSidebarMenu(): TSidebarMenuItem[] {
     coreSidebarMenuLinks.workspace,
     coreSidebarMenuLinks.ai,
     coreSidebarMenuLinks.image,
+    ...TEAMOS_SIDEBAR_MENU_LINKS, // TEAMOS: our entries, after God mode's own
   ];
 }
