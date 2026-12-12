@@ -21,7 +21,7 @@ import { setToast } from "@plane/blocks/toast";
 import { useTeamosStructure } from "@/teamos/hooks/use-teamos";
 import { toTeamosError } from "@/teamos/services/api.service";
 import type { TTeamosStructureMethod } from "@/teamos/services/structure.service";
-import type { TTeamosPermissionSource, TTeamosSetting, TTeamosStructureChange } from "@/teamos/types";
+import type { TTeamosPermissionSource, TTeamosSetting, TTeamosStructureChange, TTeamosTerms } from "@/teamos/types";
 
 /** What the Structure page calls each setting of a level or a role. */
 export const SETTING_LABELS: Record<TTeamosSetting, string> = {
@@ -52,6 +52,21 @@ export const SOURCE_LABELS: Record<TTeamosPermissionSource, string> = {
 };
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** The company's word for a step of the ladder, for a label or the start of a sentence (Level, Levels, A) and
+ * for mid-sentence (level, levels, a). A word in capitals after its first letter, "JG", keeps them. */
+export type TLevelWords = { Level: string; Levels: string; level: string; levels: string; A: string; a: string };
+
+const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+const lower = (word: string) =>
+  word.slice(1) === word.slice(1).toLowerCase() ? word.charAt(0).toLowerCase() + word.slice(1) : word;
+
+export function levelWords(terms?: TTeamosTerms): TLevelWords {
+  const one = terms?.level || "Level";
+  const many = terms?.levels || `${one}s`;
+  const a = `${/^[aeiou]/i.test(one) ? "an" : "a"} ${lower(one)}`;
+  return { Level: capital(one), Levels: capital(many), level: lower(one), levels: lower(many), A: capital(a), a };
+}
 
 /**
  * A change of the structure from a button or a select: the store keeps the new structure; a toast says

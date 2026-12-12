@@ -12,7 +12,7 @@ import { InputField } from "@makeplane/propel/components/input-field";
 import { SelectField } from "@makeplane/propel/components/select-field";
 import { useTeamosStructure } from "@/teamos/hooks/use-teamos";
 import type { TTeamosRole, TTeamosStructure } from "@/teamos/types";
-import { RowActions, StructureDialog, StructureTable, cell, useStructureChange } from "./common";
+import { RowActions, StructureDialog, StructureTable, cell, levelWords, useStructureChange } from "./common";
 import { RoleLines } from "./role-lines";
 
 const NONE = "none";
@@ -38,6 +38,7 @@ export const StructureRoles = observer(function StructureRoles({
   const run = useStructureChange(workspaceSlug);
   const [editing, setEditing] = useState<TTeamosRole | "new" | null>(null);
   const { roles, departments, levels, can_edit: canEdit } = structure;
+  const words = levelWords(structure.terms);
   const departmentName = (id: string) => departments.find((d) => d.id === id)?.name ?? "";
   const levelName = (id: string) => levels.find((level) => level.id === id)?.name ?? "";
   const roleName = (id: string | null) => roles.find((role) => role.id === id)?.name;
@@ -51,12 +52,15 @@ export const StructureRoles = observer(function StructureRoles({
             Roles
           </h2>
           <p className="text-body-sm-regular text-secondary">
-            A role is a job title in one department, on one level, reporting to a role on a higher level.
+            A role is a job title in one department, on one {words.level}, reporting to a role on a higher {words.level}
+            .
           </p>
         </div>
         {canEdit && (
           <div className="flex items-center gap-2">
-            {!ready && <span className="text-body-sm-regular text-tertiary">Add a level and a department first.</span>}
+            {!ready && (
+              <span className="text-body-sm-regular text-tertiary">Add {words.a} and a department first.</span>
+            )}
             <Button
               variant="primary"
               size="sm"
@@ -89,7 +93,7 @@ export const StructureRoles = observer(function StructureRoles({
       {view === "lines" && <RoleLines workspaceSlug={workspaceSlug} structure={structure} />}
       {view === "list" && (
         <StructureTable
-          head={["Role", "Department", "Level", "Reports to", "Held by", "Acting holder", ...(canEdit ? [""] : [])]}
+          head={["Role", "Department", words.Level, "Reports to", "Held by", "Acting holder", ...(canEdit ? [""] : [])]}
           empty="No roles yet."
         >
           {roles.map((role) => (
@@ -187,6 +191,7 @@ function RoleDialog({
 
   const rank = (levelId: string | null) => structure.levels.find((level) => level.id === levelId)?.rank ?? 0;
   const levelName = (levelId: string) => structure.levels.find((level) => level.id === levelId)?.name ?? "";
+  const words = levelWords(structure.terms);
   const departmentName = (id: string) => structure.departments.find((d) => d.id === id)?.name ?? "";
   const above = structure.roles.filter((r) => rank(r.level_id) < rank(form.level) && r.id !== existing?.id);
   const set = (part: Partial<TRoleForm>) => setForm((now) => ({ ...now, ...part }));
@@ -248,16 +253,16 @@ function RoleDialog({
           options={structure.departments.map((d) => ({ value: d.id, label: d.name }))}
         />
         <SelectField<string>
-          label="Level"
+          label={words.Level}
           size="md"
-          placeholder="Choose a level"
+          placeholder={`Choose ${words.a}`}
           value={form.level}
           onValueChange={(value) => set({ level: value, reportsTo: NONE })}
           options={structure.levels.map((level) => ({ value: level.id, label: level.name }))}
         />
         <SelectField<string>
           label="Reports to"
-          hint="Only roles on a higher level."
+          hint={`Only roles on a higher ${words.level}.`}
           size="md"
           value={above.some((r) => r.id === form.reportsTo) ? form.reportsTo : NONE}
           onValueChange={(value) => set({ reportsTo: value ?? NONE })}

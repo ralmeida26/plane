@@ -20,6 +20,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
+from . import workspace_settings
 from .errors import TeamosError
 from .models import Department, Level, Person, Role
 from .permissions import workspace_today
@@ -183,6 +184,7 @@ def structure_of(access):
     return {
         "can_edit": access.can("can_edit_chart"),
         "edit_refusal": access.refusal("can_edit_chart"),
+        "terms": workspace_settings.terms(access.workspace),
         "levels": [
             {
                 "id": level["id"],

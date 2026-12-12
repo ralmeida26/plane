@@ -13,6 +13,7 @@ from .views import (
     InvitationResend,
     MyAccessEndpoint,
     NoSuchEndpoint,
+    SettingsEndpoint,
     TeamosEndpoint,
 )
 from .instance import InstanceSettings
@@ -36,6 +37,8 @@ urlpatterns = [
     path("instances/settings/", InstanceSettings.as_view(), name="teamos-instance-settings"),
     path("workspaces/<str:slug>/me/", MyAccessEndpoint.as_view(), name="teamos-me"),
     path("workspaces/<str:slug>/audit/", AuditEndpoint.as_view(), name="teamos-audit"),
+    # The workspace's own settings, each change audited (workspace_settings.py).
+    path("workspaces/<str:slug>/settings/", SettingsEndpoint.as_view(), name="teamos-settings"),
     # Plane's Members settings: whose place is locked (members.py), when each invitation expires and
     # "Resend invite" (invitations.py).
     path("workspaces/<str:slug>/instance-admins/", InstanceAdminsEndpoint.as_view(), name="teamos-instance-admins"),
