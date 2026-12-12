@@ -1,0 +1,47 @@
+# Decision records
+
+Each file here records one decision about TeamOS: what we knew, what we chose, and what follows from it. Read them to learn why the repository is the way it is, before changing something that looks odd.
+
+| No.                                                | Decision                                                       | Status   |
+| -------------------------------------------------- | -------------------------------------------------------------- | -------- |
+| [0001](0001-build-inside-our-own-copy-of-plane.md) | Build TeamOS inside our own copy of Plane                      | Accepted |
+| [0002](0002-one-private-repository.md)             | Keep our copy of Plane in one private repository               | Accepted |
+| [0003](0003-backend-inside-plane.md)               | Build the backend as a Django app inside Plane's               | Accepted |
+| [0004](0004-own-tables-in-plane-database.md)       | Keep the company data in tables of our own in Plane's database | Accepted |
+| [0005](0005-merge-every-plane-release.md)          | Merge every Plane release within about two weeks               | Proposed |
+
+## Adding one
+
+1. Copy the template below into a new file with the next number and a few words of the title: `0006-short-title.md`.
+2. Write it in plain words, and keep it short: a page at most.
+3. Add it to the table above, and open a pull request with the type `docs(adr)`.
+
+A record is never rewritten once it is accepted. When a decision changes, write a new record, and set the old one's status to "Superseded by 00NN".
+
+Status is one of: **Proposed** (written, not yet agreed), **Accepted**, **Superseded by 00NN**.
+
+## Template
+
+```markdown
+# 00NN. Title: the decision, in a few words
+
+- Status: Proposed
+- Date: YYYY-MM-DD
+
+## Context
+
+What we knew when we decided, and what forced a choice.
+
+## Options
+
+- Option one
+- Option two
+
+## Decision
+
+What we chose, stated as a rule someone can follow.
+
+## Consequences
+
+What gets easier, what gets harder, and what we now have to do.
+```
