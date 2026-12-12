@@ -9,11 +9,13 @@
 :3000 {
 	root * /usr/share/caddy/html
 
-	# Per-client-IP rate limiting for static asset requests
+	# Per-client-IP rate limiting for static asset requests. 3000, not Plane's 300: the build is ~1,400 files,
+	# a reload with an empty cache (after every rebuild) asks for hundreds of them in a minute, and every
+	# browser behind one address (an office NAT, Docker Desktop's gateway) shares the allowance.
 	rate_limit {
 		zone static {
 			key {client_ip}
-			events 300
+			events 3000
 			window 1m
 		}
 	}
