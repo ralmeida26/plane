@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from plane.app.views.base import BaseAPIView
 
-from . import audit, invitations
+from . import audit, invitations, members
 from .errors import TeamosError, error_response
 from .permissions import IsWorkspaceMember
 
@@ -91,6 +91,31 @@ class InvitationResend(InvitationsEndpoint):
     def post(self, request, slug, invitation_id):
         self.require_admin()
         return Response(invitations.resend(self.access.workspace, request, invitation_id), status=status.HTTP_200_OK)
+
+
+class InstanceAdminsEndpoint(WorkspaceEndpoint):
+    """GET /api/teamos/workspaces/<slug>/instance-admins/: {"user_ids"} of the members who are instance
+    admins, whose role, removal and leaving Plane's Members settings lock (members.py), and "is_super_user": whether
+    the signed-in user is one."""
+
+    def get(self, request, slug):
+        return Response(
+            {
+                "user_ids": members.instance_admins_of(self.access.workspace),
+                # Whether the signed-in user is the super user, who alone invites, promotes and changes admins.
+                "is_super_user": members.is_instance_admin(request.user.id),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class MemberReactivate(WorkspaceEndpoint):
+    """POST /api/teamos/workspaces/<slug>/members/<user_id>/reactivate/: bring back a member who was removed
+    (deactivated), with the role they had (members.reactivate). An admin may; only the super user brings back an
+    admin."""
+
+    def post(self, request, slug, user_id):
+        return Response(members.reactivate(self.access, user_id, request), status=status.HTTP_200_OK)
 
 
 class NoSuchEndpoint(TeamosView):
