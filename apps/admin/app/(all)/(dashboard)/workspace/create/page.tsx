@@ -11,6 +11,7 @@ import { PageWrapper } from "@/components/common/page-wrapper";
 import type { Route } from "./+types/page";
 // local
 import { WorkspaceCreateForm } from "./form";
+import { TeamosWorkspaceLimitGate } from "@/teamos/workspace-limit"; // TEAMOS: the workspace limit
 
 const WorkspaceCreatePage = observer(function WorkspaceCreatePage(_props: Route.ComponentProps) {
   return (
@@ -20,7 +21,11 @@ const WorkspaceCreatePage = observer(function WorkspaceCreatePage(_props: Route.
         description: "You will need to invite users from Workspace Settings after you create this workspace.",
       }}
     >
-      <WorkspaceCreateForm />
+      {/* TEAMOS: begin (at the workspace limit the page says why instead of showing the form) */}
+      <TeamosWorkspaceLimitGate>
+        <WorkspaceCreateForm />
+      </TeamosWorkspaceLimitGate>
+      {/* TEAMOS: end */}
     </PageWrapper>
   );
 });

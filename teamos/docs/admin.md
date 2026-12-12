@@ -4,13 +4,16 @@ God mode is Plane's instance admin app (`apps/admin/`, served at `/god-mode/`), 
 
 ## How it joins God mode
 
-Six marked lines in three Plane files:
+Marked lines in Plane's files:
 
-| Plane file                                        | Lines                                                                                                                                                                          |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/admin/app/routes.ts`                        | `import { teamosAdminRoutes } from "../teamos/routes";`, and `...teamosAdminRoutes,` after God mode's own pages inside its dashboard layout                                    |
-| `apps/admin/hooks/use-sidebar-menu/index.ts`      | `import { TEAMOS_SIDEBAR_MENU_LINKS } from "@/teamos/menu";`, and `...TEAMOS_SIDEBAR_MENU_LINKS,` after God mode's own entries                                                 |
-| `apps/admin/components/common/header/extended.ts` | `import { TEAMOS_HEADER_SEGMENT_LABELS } from "@/teamos/menu";`, and `EXTENDED_HEADER_SEGMENT_LABELS` is `{ ...TEAMOS_HEADER_SEGMENT_LABELS }` instead of Plane's empty object |
+| Plane file                                                   | Lines                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/admin/app/routes.ts`                                   | `import { teamosAdminRoutes } from "../teamos/routes";`, and `...teamosAdminRoutes,` after God mode's own pages inside its dashboard layout                                                                                                                                                                                                                                   |
+| `apps/admin/hooks/use-sidebar-menu/index.ts`                 | `import { TEAMOS_SIDEBAR_MENU_LINKS } from "@/teamos/menu";`, and `...TEAMOS_SIDEBAR_MENU_LINKS,` after God mode's own entries                                                                                                                                                                                                                                                |
+| `apps/admin/components/common/header/extended.ts`            | `import { TEAMOS_HEADER_SEGMENT_LABELS } from "@/teamos/menu";`, and `EXTENDED_HEADER_SEGMENT_LABELS` is `{ ...TEAMOS_HEADER_SEGMENT_LABELS }` instead of Plane's empty object                                                                                                                                                                                                |
+| `apps/admin/app/(all)/(dashboard)/workspace/page.tsx`        | `useTeamosWorkspaceLimit()`; "Create workspace" only while there is room, in a `TEAMOS: begin` / `end` block; `<TeamosWorkspaceLimitNote />` under it ([Workspaces](#workspaces))                                                                                                                                                                                             |
+| `apps/admin/app/(all)/(dashboard)/workspace/create/page.tsx` | The form inside `<TeamosWorkspaceLimitGate>`, in a block ([Workspaces](#workspaces))                                                                                                                                                                                                                                                                                          |
+| `apps/admin/app/(all)/(dashboard)/workspace/create/form.tsx` | A refused create says "Workspace could not be created: " and the server's reason (`reasonOf`) instead of "Please try again.", in a block. Here and in `workspace/page.tsx`, a marked `oxlint-disable-next-line promise/always-return` above a `.then` of Plane's own: the commit hook lints every staged file whole, with warnings as errors, and these lines of Plane's warn |
 
 God mode has no list of added routes, as the web app has (`extended.ts`), so the route goes into `app/routes.ts` itself, as one marked line. Its header names each page from the segments of the address, from Plane's labels and the extended ones (`extended.ts`, which Plane ships empty); without ours the page would be called "TEAMOS".
 
@@ -26,19 +29,26 @@ A TeamOS page therefore checks the instance admin's sign-in exactly as God mode'
 
 ## Files
 
-| File                                          | What it is                                                                                                                                                                                   |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/admin/teamos/routes.ts`                 | `teamosAdminRoutes`, our pages, inside God mode's dashboard layout                                                                                                                           |
-| `apps/admin/teamos/menu.ts`                   | `TEAMOS_SIDEBAR_MENU_LINKS`, our entries in God mode's menu, and `TEAMOS_HEADER_SEGMENT_LABELS`, what its header calls our pages                                                             |
-| `apps/admin/teamos/app/layout.tsx`            | The layout of every TeamOS page in God mode. Its `ErrorBoundary` shows the error view                                                                                                        |
+| File                                                       | What it is                                                                                                                                                                                                                                                        |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/admin/teamos/routes.ts`                              | `teamosAdminRoutes`, our pages, inside God mode's dashboard layout                                                                                                                                                                                                |
+| `apps/admin/teamos/menu.ts`                                | `TEAMOS_SIDEBAR_MENU_LINKS`, our entries in God mode's menu, and `TEAMOS_HEADER_SEGMENT_LABELS`, what its header calls our pages                                                                                                                                  |
+| `apps/admin/teamos/app/layout.tsx`                         | The layout of every TeamOS page in God mode. Its `ErrorBoundary` shows the error view                                                                                                                                                                             |
 | `apps/admin/teamos/app/page.tsx`              | `/god-mode/teamos/`, "TeamOS": "Settings of TeamOS for this installation." For now it says that these settings appear there as they are added. Its tab title is "TeamOS Settings - God Mode" |
-| `apps/admin/teamos/components/page-error.tsx` | The error view, and `reasonOf(error)`, as in the web app ([web.md](web.md#when-a-page-fails))                                                                                                |
+| `apps/admin/teamos/workspace-limit.tsx`                    | `readWorkspaceLimit()` (`GET /api/teamos/instances/workspace-limit/`, with God mode's session), `useTeamosWorkspaceLimit()`, `TeamosWorkspaceLimitNote` and `TeamosWorkspaceLimitGate`, which God mode's own workspace pages use                                  |
+| `apps/admin/teamos/components/page-error.tsx`              | The error view, and `reasonOf(error)`, as in the web app ([web.md](web.md#when-a-page-fails))                                                                                                                                                                     |
 
 Our code imports God mode's with God mode's own alias, `@/` for `apps/admin/`, so ours is `@/teamos/…`. Pages use God mode's `PageWrapper` (a title, a description and the page), so they look like its own settings pages.
 
 ## In God mode's menu
 
 "TeamOS" is the last entry of God mode's menu, after "Images in Plane", with Plane's building icon; its tooltip says "Settings of TeamOS for this installation.". It is drawn by God mode's own menu, so it looks and acts like the others: marked as the current page on `/god-mode/teamos/` and below, an icon only when the menu is folded, and the menu closes after a click on a narrow screen. Each feature with God mode settings adds them to this page, or a page and an entry of its own to `TEAMOS_SIDEBAR_MENU_LINKS`.
+
+## Workspaces
+
+Workspaces are created in God mode only, and an installation holds one unless `TEAMOS_MAX_WORKSPACES` in `plane.env` says another number ([backend.md](backend.md#workspaces), [ADR 0007](adr/0007-workspaces-in-god-mode-only.md)). God mode reads the limit; it does not change it.
+
+- **God mode › Workspaces** has no "Create workspace" once the installation holds as many workspaces as it may, and says why ("This installation is limited to one workspace and it already exists. Another workspace cannot be created. To work in an existing one, ask the instance admin for an invitation."). Its create page (`/god-mode/workspace/create`) shows that instead of the form, and a refused create shows the server's reason in its toast.
 
 ## When a page fails
 
@@ -50,8 +60,8 @@ The same as God mode's, run from the top of the repository with Plane's pnpm ver
 
 ```bash
 pnpm turbo run check:types --filter=admin
-pnpm exec oxlint apps/admin/teamos apps/admin/app/routes.ts apps/admin/hooks/use-sidebar-menu/index.ts apps/admin/components/common/header/extended.ts
-pnpm exec oxfmt --check apps/admin/teamos apps/admin/app/routes.ts apps/admin/hooks/use-sidebar-menu/index.ts apps/admin/components/common/header/extended.ts
+pnpm exec oxlint apps/admin/teamos apps/admin/app/routes.ts apps/admin/hooks/use-sidebar-menu/index.ts apps/admin/components/common/header/extended.ts "apps/admin/app/(all)/(dashboard)/workspace"
+pnpm exec oxfmt --check apps/admin/teamos apps/admin/app/routes.ts apps/admin/hooks/use-sidebar-menu/index.ts apps/admin/components/common/header/extended.ts "apps/admin/app/(all)/(dashboard)/workspace"
 pnpm turbo run build --filter=admin
 ```
 

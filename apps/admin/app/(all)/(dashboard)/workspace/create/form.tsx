@@ -21,6 +21,7 @@ import { validateSlug, validateWorkspaceName } from "@plane/utils";
 import { setToast } from "@plane/blocks/toast";
 // hooks
 import { useWorkspace } from "@/hooks/store";
+import { reasonOf } from "@/teamos/components/page-error"; // TEAMOS: the server's reason
 
 const instanceWorkspaceService = new InstanceWorkspaceService();
 
@@ -61,10 +62,12 @@ export function WorkspaceCreateForm() {
   const handleCreateWorkspace = async (formData: IWorkspace) => {
     await instanceWorkspaceService
       .slugCheck(formData.slug)
+      // oxlint-disable-next-line promise/always-return -- TEAMOS: Plane's own line; the commit hook lints the whole file
       .then(async (res) => {
         if (res.status === true && !RESTRICTED_URLS.includes(formData.slug)) {
           setSlugError(false);
           await createWorkspace(formData)
+            // oxlint-disable-next-line promise/always-return -- TEAMOS: Plane's own line; the commit hook lints the whole file
             .then(async () => {
               setToast({
                 type: "success",
@@ -73,13 +76,16 @@ export function WorkspaceCreateForm() {
               });
               router.push(`/workspace`);
             })
-            .catch(() => {
+            // TEAMOS: begin (the server's reason, for example the workspace limit, instead of "try again")
+            .catch((error: unknown) => {
+              const said = error && typeof error === "object" && "error" in error ? error.error : error;
               setToast({
                 type: "error",
                 title: "Error!",
-                message: "Workspace could not be created. Please try again.",
+                message: `Workspace could not be created: ${reasonOf(said)}`,
               });
             });
+          // TEAMOS: end
         } else setSlugError(true);
       })
       .catch(() => {
