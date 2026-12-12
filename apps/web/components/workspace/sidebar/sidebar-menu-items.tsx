@@ -27,6 +27,7 @@ import {
   useWorkspaceNavigationPreferences,
 } from "@/hooks/use-navigation-preferences";
 import { SidebarItemBase } from "./sidebar-item";
+import { TeamosSidebarItems } from "@/teamos/components/sidebar-items"; // TEAMOS: the TeamOS pages
 
 export const SidebarMenuItems = observer(function SidebarMenuItems() {
   // routers
@@ -100,6 +101,7 @@ export const SidebarMenuItems = observer(function SidebarMenuItems() {
           // oxlint-disable-next-line react/no-array-index-key
           <SidebarItemBase key={`static_${_index}`} item={item} />
         ))}
+        <TeamosSidebarItems /* TEAMOS: the TeamOS pages, after Plane's own */ />
       </div>
       <Collapsible
         placement="sidebar"
