@@ -62,9 +62,10 @@ Plane's own files keep Plane's header (`COPYRIGHT.txt`). Plane's copyright check
 
 - Branch from `main`, and name the branch `teamos/<short-description>`: 2 to 5 words in kebab-case about the outcome, for example `teamos/add-org-chart-models`. Plane's own branches never start with `teamos/`.
 - Open the pull request against `main`. Plane's own work goes to `preview`; ours never does.
-- One change per pull request, small enough to review in one sitting.
-- Our pull requests are squash-merged, so the title becomes the commit subject and follows the format below.
-- A pull request that merges a Plane release is merged with a merge commit, never squashed (see [Upgrading Plane](README.md#upgrading-plane)).
+- A branch holds a stretch of related work, such as one phase of the plan, as several commits. Add each commit to the branch in progress; don't start a branch per commit.
+- Our pull requests are merged with **Rebase and merge**, so every commit lands on `main` as it is, never squashed. Keep each commit to one change that makes sense on its own, with a message in the format below.
+- A pull request that merges a Plane release is merged with **Create a merge commit**, never squashed or rebased, so Plane's history stays as Plane published it (see [Upgrading Plane](README.md#upgrading-plane)).
+- The repository allows only these two ways to merge; squash merging is turned off.
 
 ## Checks on every pull request
 

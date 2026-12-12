@@ -20,7 +20,7 @@ Keep upgrading during the rebuild.
 
 - Merge each Plane release within about two weeks of its release, one at a time and in order (v1.5.1 before v1.6.0). Security fixes go in as soon as Plane publishes them.
 - The first is v1.5.1, once Plane runs from our own images.
-- Each release goes in the same way ([README.md](../../README.md#upgrading-plane)): move `upstream` to the release tag, open a pull request that merges `upstream` into `main`, fix conflicts in the marked lines, read Plane's release notes, and merge with a merge commit, never a squash. CI builds the images and runs Plane's tests, ours and the end-to-end scenarios. Back up the database before deploying.
+- Each release goes in the same way ([README.md](../../README.md#upgrading-plane)): move `upstream` to the release tag, open a pull request that merges `upstream` into `main`, fix conflicts in the marked lines, read Plane's release notes, and merge with a merge commit, never a squash or a rebase. CI builds the images and runs Plane's tests, ours and the end-to-end scenarios. Back up the database before deploying.
 
 ## Consequences
 

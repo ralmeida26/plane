@@ -30,7 +30,7 @@ Plane's `README.md`, `CONTRIBUTING.md` and `AGENTS.md`, at the top of the reposi
 1. Take one release at a time, in order (v1.5.1 before v1.6.0), within about two weeks of its release. Security fixes go in as soon as Plane publishes them.
 2. Move `upstream` to the release tag, and open a pull request that merges `upstream` into `main`.
 3. Fix the conflicts. They can only be in lines marked `TEAMOS:`. Read Plane's release notes, and drop any TeamOS feature Plane now does itself.
-4. Merge with a merge commit, never a squash, so the repository keeps Plane's history.
+4. Merge with a merge commit, never a squash or a rebase, so the repository keeps Plane's history as Plane published it.
 5. Back up the database before deploying. Going back means restoring that backup with the old images, because Plane's migrations and ours may not run backwards.
 
 ## Licence
