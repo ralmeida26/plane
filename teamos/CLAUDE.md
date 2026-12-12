@@ -18,7 +18,6 @@ This repository is Plane Community Edition with TeamOS built into it. The three 
 - Plane's own skills in `.claude/skills/` (`branch-name`, `create-pull-request`) are written for Plane's work: work item IDs and pull requests to `preview`. Do not use them for TeamOS work; follow CONTRIBUTING.md instead.
 - Branch from `main` as `teamos/<short-description>`. Commit or push only when the user asks.
 - Never commit to the `upstream` branch. Merge a Plane release with a merge commit, never a squash.
-- Every commit lands on `main` as it is (Rebase and merge), so each one is one change with a message that passes the commit message check.
 
 ## Every change
 
