@@ -52,6 +52,7 @@ import { useProjectState } from "@/hooks/store/use-project-state";
 import { useWorkspaceDraftIssues } from "@/hooks/store/workspace-draft";
 import { usePlatformOS } from "@/hooks/use-platform-os";
 import { useProjectIssueProperties } from "@/hooks/use-project-issue-properties";
+import { TeamosTemplatePicker } from "@/teamos/components/work-items/template-picker"; // TEAMOS: templates
 
 export interface IssueFormProps {
   data?: Partial<TIssue>;
@@ -394,6 +395,9 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
             />
             {/* `-mr-1.5` lets the body reach the title's end edge: the scrollport's x-clip otherwise leaves it a few px short. */}
             <DialogBody tabIndex={0} render={<div className="vertical-scrollbar -mr-1.5 scrollbar-sm" />}>
+              {/* TEAMOS: begin (the project's work item templates and the picked one's fields; not in a draft) */}
+              {!data?.id && !isDraft && <TeamosTemplatePicker projectId={projectId} editorRef={editorRef} />}
+              {/* TEAMOS: end */}
               <IssueDescriptionEditor
                 control={control}
                 isDraft={isDraft}

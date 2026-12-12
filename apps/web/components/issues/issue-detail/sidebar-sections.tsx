@@ -33,6 +33,7 @@ import { IssueCycleSelect } from "./cycle-select";
 import { IssueLabel } from "./label";
 import { IssueModuleSelect } from "./module-select";
 import type { TIssueOperations } from "./root";
+import { TeamosWorkItemFields } from "@/teamos/components/work-items/fields"; // TEAMOS: template fields
 import { IssueDetailSidebarGroup } from "./sidebar-group";
 
 type Props = {
@@ -177,6 +178,7 @@ export const IssueDetailSidebarSections = observer(function IssueDetailSidebarSe
             </IssueDetailSidebarGroup>
           </>
         )}
+        <TeamosWorkItemFields /* TEAMOS: template fields */ {...{ workspaceSlug, projectId, issueId, disabled }} />
       </div>
 
       {auditRows.length > 0 && (

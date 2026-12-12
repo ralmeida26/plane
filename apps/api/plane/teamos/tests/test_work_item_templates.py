@@ -6,24 +6,10 @@ fields, the default, and the audit trail."""
 
 import pytest
 
-from plane.db.models import Label, Project, ProjectMember, State
+from plane.db.models import Project, State
 from plane.teamos.models import Audit, Field, FieldOption, WorkItemTemplate
 
 from .harbour import client_for
-
-
-@pytest.fixture
-def claims(company):
-    """The Claims project of Harbour: Lena (head) is its admin, Hugo (handler) a member, Harper (hr) a guest."""
-    project = Project.objects.create(
-        name="Claims", identifier="CLM", workspace=company["ws"], created_by=company["admin"]
-    )
-    for name, role in (("head", 20), ("handler", 15), ("hr", 5)):
-        ProjectMember.objects.create(project=project, workspace=company["ws"], member=company[name], role=role)
-    todo = State.objects.create(project=project, workspace=company["ws"], name="Todo", group="unstarted", sequence=1)
-    State.objects.create(project=project, workspace=company["ws"], name="Triage", group="triage", is_triage=True)
-    urgent = Label.objects.create(project=project, workspace=company["ws"], name="Urgent")
-    return {"project": project, "todo": todo, "urgent": urgent, **company}
 
 
 def url(claims, template=None):

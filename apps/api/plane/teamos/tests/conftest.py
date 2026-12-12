@@ -10,7 +10,7 @@ back at its end (pytest-django's django_db), so a test leaves no data behind.
 
 import pytest
 
-from plane.db.models import Issue, Project, Workspace, WorkspaceMember
+from plane.db.models import Issue, Label, Project, ProjectMember, Workspace, WorkspaceMember
 from plane.teamos.models import Department, Level, Person, Role
 from plane.tests.conftest import api_client, create_user, session_client, user_data, workspace  # noqa: F401
 from plane.tests.conftest_external import mock_celery, mock_redis  # noqa: F401
@@ -85,3 +85,17 @@ def company(db, create_user):  # noqa: F811 (the fixture imported above)
         "officer": officer,
         **people,
     }
+
+
+@pytest.fixture
+def claims(company):
+    """The Claims project of Harbour: Lena (head) is its admin, Hugo (handler) a member, Harper (hr) a guest."""
+    project = Project.objects.create(
+        name="Claims", identifier="CLM", workspace=company["ws"], created_by=company["admin"]
+    )
+    for name, role in (("head", 20), ("handler", 15), ("hr", 5)):
+        ProjectMember.objects.create(project=project, workspace=company["ws"], member=company[name], role=role)
+    todo = State.objects.create(project=project, workspace=company["ws"], name="Todo", group="unstarted", sequence=1)
+    State.objects.create(project=project, workspace=company["ws"], name="Triage", group="triage", is_triage=True)
+    urgent = Label.objects.create(project=project, workspace=company["ws"], name="Urgent")
+    return {"project": project, "todo": todo, "urgent": urgent, **company}
