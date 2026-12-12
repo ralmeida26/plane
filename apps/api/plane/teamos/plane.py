@@ -12,6 +12,7 @@ from plane.db.models import (
     Issue,
     IssueActivity,
     Label,
+    Profile,
     Project,
     State,
     User,
@@ -19,19 +20,27 @@ from plane.db.models import (
     Workspace,
     WorkspaceMember,
 )
+from plane.db.models.session import SessionStore
+from plane.license.models import Instance, InstanceAdmin
+from plane.utils.cache import invalidate_cache_directly
 from plane.utils.exception_logger import log_exception
 
 __all__ = [
     "ROLE",
     "Issue",
+    "Instance",
+    "InstanceAdmin",
     "IssueActivity",
     "Label",
+    "Profile",
     "Project",
+    "SessionStore",
     "State",
     "User",
     "UserNotificationPreference",
     "Workspace",
     "WorkspaceMember",
+    "invalidate_cache_directly",
     "log_exception",
 ]
 

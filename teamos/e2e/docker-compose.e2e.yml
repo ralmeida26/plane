@@ -1,0 +1,20 @@
+# Copyright (c) 2026-present Axxion and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Only for the installation of the end-to-end tests (teamos/e2e/stack.sh adds this file to the two of
+# teamos/deploy/README.md). Plane's web and God mode images limit each address to 300 file requests a minute
+# (rate_limit in apps/web/caddy/Caddyfile and apps/admin/caddy/Caddyfile); one page of Plane loads well over
+# a hundred files and every scenario comes from the same address, so the scenarios would reach it within a
+# minute. Here both serve with Plane's own Caddyfile less that limit, which stack.sh makes from Plane's
+# files each time it starts the installation. For the same reason the api runs with Plane's settings and a
+# higher limit of requests without a sign-in (apps/api/plane/teamos/e2e_settings.py).
+services:
+  api:
+    environment:
+      DJANGO_SETTINGS_MODULE: plane.teamos.e2e_settings
+  web:
+    volumes:
+      - ${TEAMOS_E2E_CADDY:?teamos/e2e/stack.sh sets it}/web.Caddyfile:/etc/caddy/Caddyfile:ro
+  admin:
+    volumes:
+      - ${TEAMOS_E2E_CADDY:?teamos/e2e/stack.sh sets it}/admin.Caddyfile:/etc/caddy/Caddyfile:ro
