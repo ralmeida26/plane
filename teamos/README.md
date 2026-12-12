@@ -1,0 +1,36 @@
+# TeamOS
+
+TeamOS is Axxion's set of company apps (the org chart, tasks and tickets, work item templates, the task rules, notifications, the dashboard and surveyor jobs), built into this copy of Plane Community Edition. People use one app: the TeamOS pages sit in Plane's own sidebar and use Plane's own sign-in.
+
+This repository is Plane's code with our changes on top. Everything that is ours is either in a `teamos` folder or is a small change to one of Plane's files, marked `TEAMOS:`.
+
+## Where TeamOS code lives
+
+- `apps/api/plane/teamos/`: the Django app, with its models, its migrations, the API under `/api/teamos/` and its Celery tasks. It sits inside `plane/` because Plane's backend image copies only that folder.
+- `apps/web/teamos/`: the TeamOS pages in Plane's web app, listed in `apps/web/app/routes/extended.ts`.
+- `apps/admin/teamos/`: the TeamOS settings in God mode.
+- `teamos/` (this folder): the docs, decision records, deploy files and end-to-end tests.
+- `.github/workflows/teamos-*.yml`: our CI. GitHub reads workflows only from `.github/workflows/`.
+
+The company data goes in tables of our own, named `teamos_*`, in Plane's database. Plane's tables are never changed.
+
+## Branches
+
+- `upstream`: Plane's releases exactly as Plane publishes them (tags from makeplane/plane). Nobody commits to it.
+- `main`: Plane plus TeamOS. Changes arrive through pull requests.
+
+## Plane's own guides still apply
+
+Plane's `README.md`, `CONTRIBUTING.md` and `AGENTS.md`, at the top of the repository, say how to run, build and test Plane. TeamOS code follows them too: oxfmt and OxLint for TypeScript, ruff and uv for Python, and tests for every feature. Where TeamOS works differently, [CONTRIBUTING.md](CONTRIBUTING.md) in this folder says so.
+
+## Upgrading Plane
+
+1. Take one release at a time, in order (v1.5.1 before v1.6.0), within about two weeks of its release. Security fixes go in as soon as Plane publishes them.
+2. Move `upstream` to the release tag, and open a pull request that merges `upstream` into `main`.
+3. Fix the conflicts. They can only be in lines marked `TEAMOS:`. Read Plane's release notes, and drop any TeamOS feature Plane now does itself.
+4. Merge with a merge commit, never a squash, so the repository keeps Plane's history.
+5. Back up the database before deploying. Going back means restoring that backup with the old images, because Plane's migrations and ours may not run backwards.
+
+## Licence
+
+Plane is licensed under AGPL-3.0, and so is this copy with our changes. Everyone who uses a TeamOS installation, staff included, must be able to get its source code. Take any licensing question to whoever owns licensing at Axxion.
