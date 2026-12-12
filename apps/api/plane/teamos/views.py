@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from plane.app.views.base import BaseAPIView
 
-from . import audit, invitations, members, workspace_settings
+from . import audit, invitations, members, work_items, workspace_settings
 from .errors import TeamosError, error_response
 from .permissions import IsWorkspaceMember
 
@@ -128,3 +128,22 @@ class NoSuchEndpoint(TeamosView):
         raise NotFound("There is no TeamOS API at this address.")
 
     get = post = put = patch = delete = refuse
+
+
+class WorkItemFieldsEndpoint(WorkspaceEndpoint):
+    """GET, PATCH /api/teamos/workspaces/<slug>/projects/<project_id>/work-items/<issue_id>/fields/: a work
+    item's template fields, and a change to some of them ({"values": {field key: value}})."""
+
+    def get(self, request, slug, project_id, issue_id):
+        project = work_items.project_of(self.access, project_id)
+        work_items.require_read(self.access, project)
+        return Response(
+            {"fields": work_items.listing(work_items.work_item_of(self.access, project, issue_id))},
+            status=status.HTTP_200_OK,
+        )
+
+    def patch(self, request, slug, project_id, issue_id):
+        project = work_items.project_of(self.access, project_id)
+        issue = work_items.work_item_of(self.access, project, issue_id)
+        work_items.require_edit(self.access, project, issue)
+        return Response(work_items.change(self.access, project, issue, request.data), status=status.HTTP_200_OK)

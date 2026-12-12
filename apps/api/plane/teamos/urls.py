@@ -16,6 +16,7 @@ from .views import (
     NoSuchEndpoint,
     SettingsEndpoint,
     TeamosEndpoint,
+    WorkItemFieldsEndpoint,
 )
 from .instance import InstanceSettings
 from .structure import (
@@ -83,6 +84,12 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/templates/<uuid:template_id>/",
         TemplateDetail.as_view(),
         name="teamos-template",
+    ),
+    # A work item's template fields (work_items.py)
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/work-items/<uuid:issue_id>/fields/",
+        WorkItemFieldsEndpoint.as_view(),
+        name="teamos-work-item-fields",
     ),
     # People (people.py)
     path("workspaces/<str:slug>/chart/", Chart.as_view(), name="teamos-chart"),
