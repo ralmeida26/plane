@@ -1,0 +1,104 @@
+# Copyright (c) 2026-present Axxion and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""Who may do what in a workspace: Plane's own workspace role, plus the role map.
+
+A Plane workspace admin may do everything. Anyone else is what their place in the role map gives
+them (rolemap.py); someone who is not in the chart today may do what any Plane member may. A refusal
+says why, in words the person can act on.
+"""
+
+from zoneinfo import ZoneInfo
+
+from django.utils import timezone
+from rest_framework.permissions import BasePermission
+
+from .plane import ROLE, Workspace, WorkspaceMember
+from .rolemap import PERMISSION_ACTIONS, RoleMap
+
+PLANE_ROLES = {ROLE.ADMIN.value: "admin", ROLE.MEMBER.value: "member", ROLE.GUEST.value: "guest"}
+NOT_A_MEMBER = "You are not a member of this workspace."
+
+
+def workspace_today(workspace):
+    """Today's date where the workspace is (its time zone in Plane), which decides who is in the chart."""
+    return timezone.now().astimezone(ZoneInfo(workspace.timezone or "UTC")).date()
+
+
+class Access:
+    """What one signed-in user may do in one workspace."""
+
+    def __init__(self, user, workspace, plane_role, rolemap):
+        self.user = user
+        self.workspace = workspace
+        self.plane_role = plane_role
+        self.rolemap = rolemap
+        self.person = rolemap.person_of_user(user.id)
+        self.permissions, self.sources = rolemap.permissions(self.person, self.is_admin)
+
+    @classmethod
+    def of(cls, user, slug):
+        """The user's access to the workspace with this slug, or None when they are not an active member."""
+        workspace = Workspace.objects.filter(slug=slug).first()
+        if workspace is None or user.is_anonymous:
+            return None
+        role = (
+            WorkspaceMember.objects.filter(workspace=workspace, member=user, is_active=True)
+            .values_list("role", flat=True)
+            .first()
+        )
+        if role is None:
+            return None
+        return cls(user, workspace, role, RoleMap.load(workspace.id, workspace_today(workspace)))
+
+    @property
+    def is_admin(self):
+        return self.plane_role == ROLE.ADMIN.value
+
+    @property
+    def role(self):
+        return self.rolemap.roles.get(self.person["role_id"]) if self.person else None
+
+    def can(self, permission):
+        return bool(self.permissions[permission])
+
+    def refusal(self, permission):
+        """Why the user may not do it, or None when they may."""
+        if self.can(permission):
+            return None
+        action = PERMISSION_ACTIONS[permission]
+        if self.person is None:
+            return f"You may not {action}: you are not in this workspace's org chart."
+        return f"You may not {action}: your role, {self.role['name']}, does not allow it."
+
+    def as_dict(self):
+        """What the pages need to show only what the user may use."""
+        person, role = self.person, self.role
+        department = self.rolemap.department_of(person) if person else None
+        return {
+            "plane_role": PLANE_ROLES.get(self.plane_role, str(self.plane_role)),
+            "person": {
+                "id": person["id"],
+                "full_name": person["full_name"],
+                "role": {"id": role["id"], "name": role["name"]},
+                "department": {"id": department["id"], "name": department["name"]} if department else None,
+            }
+            if person
+            else None,
+            "permissions": self.permissions,
+            "sources": self.sources,
+            "visible_departments": self.rolemap.visible_department_ids(person, self.is_admin),
+            "assignable_departments": self.rolemap.assignable_department_ids(person, self.is_admin),
+        }
+
+
+class IsWorkspaceMember(BasePermission):
+    """The user is an active member of the workspace in the URL (its slug). The view reads what they
+    may do there from request.teamos_access."""
+
+    message = NOT_A_MEMBER
+
+    def has_permission(self, request, view):
+        access = Access.of(request.user, view.kwargs.get("slug"))
+        request.teamos_access = access
+        return access is not None

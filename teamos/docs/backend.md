@@ -80,10 +80,41 @@ Everything is under `/api/teamos/`. Plane's proxy already sends `/api/*` to the 
 | Method and path | Who | Returns |
 | --- | --- | --- |
 | `GET /api/teamos/` | any signed-in user | `{"name": "TeamOS"}`: shows that TeamOS is installed |
+| `GET /api/teamos/workspaces/<slug>/me/` | an active member of the workspace | What the user may do there (below), so a page shows only what they can use |
+
+A view under `/api/teamos/workspaces/<slug>/` extends `WorkspaceEndpoint` (`views.py`): only active members of that workspace get in. Anyone else, and a slug that does not exist, gets `403` with `{"detail": "You are not a member of this workspace."}`.
+
+## Permissions
+
+Who may do what comes from two places (`permissions.py`, `rolemap.py`):
+
+- **Plane's workspace role.** A workspace admin (Plane's role 20) may do everything. Members (15) and guests (5) get what the role map gives them.
+- **The role map.** The person linked to the user's login, while they are in the chart today (from `start_date`, until the day before `end_date`, in the workspace's time zone), gets each permission from their role's own setting, else their level's, else what the chart implies:
+  - Whoever leads others (another role reports to theirs, or it is a department's lead role) may assign and reassign in their own department, and sees it and every department below.
+  - The top of the chart, a role that leads others and reports to no one, sees and assigns everywhere.
+  - Everybody may create tickets and projects, as any Plane member may. Editing the chart is never automatic.
+- **Not in the chart.** A member with no person, or whose person has left or not started, may create tickets and projects, sees only their own work, and assigns nothing.
+
+A role with named departments (`assign_scope` `named`) uses its own list from `teamos_role_assign_department` when it has one, else its level's.
+
+The rules read positions in the chart and the order of the levels, never a name, so they hold for any company's chart. `test_rolemap.py` runs them on two companies of different shapes.
+
+`Access` (`permissions.py`) holds one user's access to one workspace. A view checks a permission with `access.can("can_assign")`, and `access.refusal("can_assign")` gives the reason to show: "You may not assign work: your role, Handler, does not allow it." or "You may not assign work: you are not in this workspace's org chart."
+
+`GET /api/teamos/workspaces/<slug>/me/` returns:
+
+| Key | What it holds |
+| --- | --- |
+| `plane_role` | `admin`, `member` or `guest` |
+| `person` | The user's person in the chart, with `role` and `department`, or `null` |
+| `permissions` | `can_create_tickets`, `can_create_projects`, `can_assign`, `can_reassign`, `can_edit_chart`, `assign_scope`, `assign_departments`, `visibility_scope` |
+| `sources` | Where each permission comes from: `role`, `level`, `auto`, `admin` or `not_in_chart` |
+| `visible_departments` | The departments whose work and people the user may see; `null` means all |
+| `assignable_departments` | The departments whose members the user may assign work to; `null` means any |
 
 ## Tests
 
-Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry over from test-plane: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company unlike test-plane's, an IT support desk. To run only ours:
+Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry over from test-plane: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company unlike test-plane's, an IT support desk. `test_rolemap.py` checks the role map without a database, and `test_permissions.py` checks `Access` and the `me` endpoint. To run only ours:
 
 ```bash
 docker compose -f docker-compose-test.yml run --rm --build api-tests pytest plane/teamos
