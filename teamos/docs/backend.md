@@ -4,12 +4,13 @@ TeamOS's backend is a Django app inside Plane's own backend: `apps/api/plane/tea
 
 ## How it joins Plane
 
-Two marked lines in Plane's files:
+Four marked lines in Plane's files:
 
 | Plane file | Line |
 | --- | --- |
 | `apps/api/plane/settings/common.py` | `"plane.teamos"` in `INSTALLED_APPS` |
 | `apps/api/plane/urls.py` | `path("api/teamos/", include("plane.teamos.urls"))`, first in `urlpatterns` so none of Plane's `api/` routes can take our URLs |
+| `apps/api/plane/bgtasks/issue_activities_task.py` | `from plane.teamos.hooks import activity_saved`, and at the end of `issue_activity`, `activity_saved(type, issue_id, issue_activities_created)` ([Reacting to work item changes](#reacting-to-work-item-changes)) |
 
 The app's label is `teamos`, so a model `Foo` gets the table `teamos_foo` beside Plane's tables. Our migrations live in `apps/api/plane/teamos/migrations/`, are made with Plane's `makemigrations` (which also updates `apps/api/migrations_lockfile.txt`), and touch only `teamos_*` tables. Plane's `makemigrations` rewrites the lockfile whole, so it cannot carry a `TEAMOS:` marker; it is listed in `teamos/ci/unmarked-files.txt`.
 
@@ -146,6 +147,16 @@ Every change made through TeamOS writes one `teamos_audit` row (`audit.py`): who
 
 A bad value is refused with `400` and says which and why, such as "from must be a date (YYYY-MM-DD)." with `fields`. test-plane's audit page also showed Plane's own work item history from its `TSK` project; that comes with the activity hook, for the Tasks project each company picks.
 
+## Reacting to work item changes
+
+TeamOS reacts to a change of a work item whoever made it and wherever: our pages, Plane's own screens, Plane's API (`hooks.py`). This replaces test-plane's polling of Plane's activity table every 15 seconds (`org/rules.py`, `custom_activity_watermark`, `custom_processed_activity`): no watermark, no table of handled rows, and nothing read twice.
+
+- **Where it starts.** Plane writes a work item's history (`IssueActivity` rows) in its Celery task `issue_activity`. At its end, after Plane's own notifications are queued, a marked line calls `hooks.activity_saved()` with the rows Plane just saved. Django signals would miss them: Plane saves them with `bulk_create`, which sends none. Plane saves the "created the work item" row on its own, so for a new work item the hook also names the work item, and that row is read too.
+- **It never gets in Plane's way.** `activity_saved()` queues our task once the rows are committed, and never raises: if anything goes wrong, even a broker that is down, it is logged and Plane's task carries on as if TeamOS were not there.
+- **Our task.** `plane.teamos.tasks.on_activity` reads the rows, oldest first, and hands them, with their workspace, to every reaction registered with `@on_activity("name")`. Each feature brings its own reactions; none is registered yet. test-plane's (a finished task starts the next one, the start date follows "In progress", one owner, the team follows the owner, and the inbox messages) come with the task rules.
+- **Each reaction runs in its own transaction.** One that fails rolls back only its own changes and is queued again, alone, after 1, 5, 15 and 40 minutes (`hooks.RETRY_DELAYS`), about an hour in all, as test-plane retried. After that it is logged as given up.
+- **A reaction leaves alone the changes TeamOS made itself** (its system user, next), so it never answers its own changes.
+
 ## Background jobs
 
 TeamOS runs its scheduled jobs in Plane's own Celery worker (`jobs.py`, `tasks.py`). They replace test-plane's scheduler thread inside `org-api` (`org/rules.py`), so there is no thread and no container of our own.
@@ -189,7 +200,7 @@ Every error from `/api/teamos/` has one shape, so a page shows the real reason a
 
 ## Tests
 
-Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry over from test-plane: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company unlike test-plane's, an IT support desk. `test_rolemap.py` checks the role map without a database, `test_permissions.py` checks `Access` and the `me` endpoint, `test_errors.py` checks the error shape, each kind of error and that every rule has its reason, `test_audit.py` checks writing the trail and reading it, and `test_jobs.py` checks the beat row, that Plane's worker knows the task, and a pass: each job in its own transaction, and one pass per workspace at a time. To run only ours:
+Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry over from test-plane: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company unlike test-plane's, an IT support desk. `test_rolemap.py` checks the role map without a database, `test_permissions.py` checks `Access` and the `me` endpoint, `test_errors.py` checks the error shape, each kind of error and that every rule has its reason, `test_audit.py` checks writing the trail and reading it, `test_jobs.py` checks the beat row, that Plane's worker knows the task, and a pass: each job in its own transaction, and one pass per workspace at a time. `test_hooks.py` calls Plane's own `issue_activity` and checks what our task is queued with, that a failure of ours never reaches Plane, and the reactions and their retries. To run only ours:
 
 ```bash
 docker compose -f docker-compose-test.yml run --rm --build api-tests pytest plane/teamos
