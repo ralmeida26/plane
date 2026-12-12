@@ -17,6 +17,7 @@ import { PersonAvatar, StatusBadge } from "@/teamos/components/people/person-ava
 import { PersonDialog } from "@/teamos/components/people/person-dialog";
 import { StructureTable, cell } from "@/teamos/components/structure/common";
 import { useTeamosPeople } from "@/teamos/hooks/use-teamos";
+import { toTeamosError } from "@/teamos/services/api.service";
 
 /**
  * /:workspaceSlug/teamos/people: everyone in the company's org chart, with their role, department and
@@ -26,7 +27,7 @@ function PeoplePage() {
   const { workspaceSlug } = useParams();
   const slug = workspaceSlug?.toString() ?? "";
   const router = useRouter();
-  const { getPeople, getError, fetchPeople } = useTeamosPeople();
+  const { getPeople, getError, fetchPeople, cancelPlannedMove } = useTeamosPeople();
   useSWR(slug ? `TEAMOS_PEOPLE_${slug}` : null, () => fetchPeople(slug), {
     revalidateIfStale: false,
     revalidateOnFocus: false,
@@ -102,6 +103,52 @@ function PeoplePage() {
                     )}
                   </td>
                   <td className={cell}>{renderFormattedDate(person.start_date) ?? person.start_date}</td>
+                </tr>
+              ))}
+            </StructureTable>
+          </section>
+        )}
+        {people?.can_edit && (
+          <section aria-labelledby="people-planned" className="flex flex-col gap-3">
+            <h2 id="people-planned" className="text-body-md-medium text-primary">
+              Planned changes
+            </h2>
+            <StructureTable head={["Person", "Moves to", "On", ""]} empty="No role changes are waiting for their day.">
+              {(people.planned_moves ?? []).map((move) => (
+                <tr key={move.id}>
+                  <td className={cell}>
+                    <Link href={profile(move.person_id)} className="hover:underline">
+                      {move.full_name}
+                    </Link>
+                  </td>
+                  <td className={cell}>{[move.role_name, move.department_name].filter(Boolean).join(" in ")}</td>
+                  <td className={cell}>{renderFormattedDate(move.effective_date) ?? move.effective_date}</td>
+                  <td className={cell}>
+                    <div className="flex justify-end">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        stretch="auto"
+                        label="Cancel"
+                        aria-label={`Cancel the planned role change of ${move.full_name}`}
+                        onClick={() =>
+                          void cancelPlannedMove(slug, move.person_id).then(
+                            () =>
+                              setToast({
+                                type: "success",
+                                title: `Cancelled the planned role change of ${move.full_name}.`,
+                              }),
+                            (failure) =>
+                              setToast({
+                                type: "error",
+                                title: "Not cancelled",
+                                message: toTeamosError(failure).message,
+                              })
+                          )
+                        }
+                      />
+                    </div>
+                  </td>
                 </tr>
               ))}
             </StructureTable>

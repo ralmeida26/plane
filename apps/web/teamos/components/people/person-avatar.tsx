@@ -58,8 +58,11 @@ export function PersonLine({ workspaceSlug, person }: { workspaceSlug: string; p
 
 /** What a list or a profile says about someone who is not in the chart today. */
 export function StatusBadge({ person }: { person: TTeamosPerson }) {
+  const day = (date: string | null) => (date ? (renderFormattedDate(date) ?? date) : "");
   if (person.status === "upcoming")
-    return <Badge variant="neutral" size="sm" label={`Starts ${renderFormattedDate(person.start_date) ?? ""}`} />;
-  if (person.status === "left") return <Badge variant="neutral" size="sm" label="Left" />;
+    return <Badge variant="neutral" size="sm" label={`Starts ${day(person.start_date)}`} />;
+  if (person.status === "left") return <Badge variant="neutral" size="sm" label={`Left ${day(person.end_date)}`} />;
+  // In the chart until the day before their end date.
+  if (person.end_date) return <Badge variant="neutral" size="sm" label={`Leaves ${day(person.end_date)}`} />;
   return null;
 }
