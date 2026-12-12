@@ -66,6 +66,17 @@ Plane's own files keep Plane's header (`COPYRIGHT.txt`). Plane's copyright check
 - Our pull requests are squash-merged, so the title becomes the commit subject and follows the format below.
 - A pull request that merges a Plane release is merged with a merge commit, never squashed (see [Upgrading Plane](README.md#upgrading-plane)).
 
+## Checks on every pull request
+
+`.github/workflows/teamos-ci.yml` runs these on every pull request into `main`. Each one checks only our own commits: Plane's, brought in from the `upstream` branch, are left out (`teamos/ci/our-commits.sh`). So `upstream` must exist before the first Plane release is merged.
+
+| Check           | What fails it                                                                                     | Run it yourself                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Commit messages | A pull request title or a commit message that does not follow [Commit messages](#commit-messages) | `teamos/ci/check-commit-messages.sh main HEAD`, with `COMMITLINT_DIR` set up as the workflow's install step does it |
+| Secrets         | A secret (an API key, a token, a password, a private key) in the changes, found by gitleaks       | `teamos/ci/scan-secrets.sh main HEAD`, with gitleaks installed (`brew install gitleaks` on a Mac)                   |
+
+gitleaks prints what it finds with the secret itself hidden. A secret that reached a commit is no longer secret, even after the commit is changed: replace it where it is used, then remove it from the branch.
+
 ## Commit messages
 
 We use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): subject`.
@@ -84,4 +95,4 @@ fix(rules): keep the scheduler's place across restarts
 docs(adr): record the decisions made so far
 ```
 
-These rules apply to our commits only. Plane's history, merged from `upstream`, keeps Plane's own messages.
+These rules apply to our commits only. Plane's history, merged from `upstream`, keeps Plane's own messages. CI checks them with commitlint; the types and scopes are in `teamos/ci/commitlint.config.mjs`, so change that file and this list together.
