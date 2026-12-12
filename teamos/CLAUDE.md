@@ -8,7 +8,7 @@ This repository is Plane Community Edition with TeamOS built into it. The three 
 
 ## Before any change
 
-- Know whose file it is. A file in a `teamos` folder is ours. Any other file is Plane's: change it only where TeamOS needs it, keep the change small, and mark every changed line with `TEAMOS:` and the reason.
+- Know whose file it is. A file in a `teamos` folder is ours. Any other file is Plane's: change it only where TeamOS needs it, keep the change small, and mark every changed line with `TEAMOS:` and the reason. Then run `python3 teamos/ci/check-markers.py`, the check CI runs.
 - Never change Plane's tables or Plane's migration files. A migration of ours touches only tables named `teamos_*`.
 - The current apps, in the test-plane repository, are the reference for how a feature behaves. Read them; never change them from work in this repository.
 

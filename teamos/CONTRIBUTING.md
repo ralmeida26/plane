@@ -45,7 +45,9 @@ PAGE_SIZE = 50
 
 Keep each change small. When a screen needs a lot of new behaviour, put it in a component or function in our folder and call it from one marked line, instead of growing Plane's file.
 
-A file that cannot hold a comment (JSON, for example) cannot carry the marker: name the file and the reason in the pull request.
+A file that cannot hold a comment (JSON, for example), or that a tool rewrites, cannot carry the marker: list it, with the reason, in `teamos/ci/unmarked-files.txt`.
+
+CI checks all of this (`teamos/ci/check-markers.py`). It compares the whole repository with the Plane release `main` is built on, not just the pull request, so a marker lost in a merge is caught too. It also prints how many marked lines each Plane file has: keep that number small, because every one of them can conflict when a Plane release is merged.
 
 ## New files of ours
 
@@ -74,13 +76,14 @@ Plane's own files keep Plane's header (`COPYRIGHT.txt`). Plane's copyright check
 - The commit message and secret checks look only at our own commits: Plane's, brought in from the `upstream` branch, are left out (`teamos/ci/our-commits.sh`). So `upstream` must exist before the first Plane release is merged.
 - The other checks run on the pull request as it would be merged into `main`. They run Plane's own test stack, type checks and Dockerfiles, so a change of ours that breaks Plane fails here, and so does a Plane release that breaks ours.
 
-| Check           | What fails it                                                                                       | Run it yourself                                                                                                                                                 |
-| --------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Commit messages | A commit message that does not follow [Commit messages](#commit-messages)                           | `teamos/ci/check-commit-messages.sh main HEAD`, with `COMMITLINT_DIR` set up as the workflow's install step does it                                             |
-| Secrets         | A secret (an API key, a token, a password, a private key) in the changes, found by gitleaks         | `teamos/ci/scan-secrets.sh main HEAD`, with gitleaks installed (`brew install gitleaks` on a Mac)                                                               |
-| API tests       | A failing test in Plane's API suite or in ours (pytest, in Plane's `docker-compose-test.yml` stack) | `cp apps/api/.env.example apps/api/.env` once, then `docker compose -f docker-compose-test.yml up --build --abort-on-container-exit --exit-code-from api-tests` |
-| Type checks     | A TypeScript error in `web` or `admin`, or in a package they use                                    | `pnpm install`, then `pnpm turbo run check:types --filter=web --filter=admin`                                                                                   |
-| Images          | The web, admin or backend image no longer builds from Plane's Dockerfiles                           | `docker build -f apps/web/Dockerfile.web .` (admin: `apps/admin/Dockerfile.admin`; backend: `docker build -f apps/api/Dockerfile.api apps/api`)                 |
+| Check           | What fails it                                                                                                                   | Run it yourself                                                                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Commit messages | A commit message that does not follow [Commit messages](#commit-messages)                                                       | `teamos/ci/check-commit-messages.sh main HEAD`, with `COMMITLINT_DIR` set up as the workflow's install step does it                                             |
+| Secrets         | A secret (an API key, a token, a password, a private key) in the changes, found by gitleaks                                     | `teamos/ci/scan-secrets.sh main HEAD`, with gitleaks installed (`brew install gitleaks` on a Mac)                                                               |
+| TEAMOS markers  | A line added to or removed from a Plane file without a `TEAMOS:` marker ([Marking a change](#marking-a-change-to-a-plane-file)) | `python3 teamos/ci/check-markers.py`                                                                                                                            |
+| API tests       | A failing test in Plane's API suite or in ours (pytest, in Plane's `docker-compose-test.yml` stack)                             | `cp apps/api/.env.example apps/api/.env` once, then `docker compose -f docker-compose-test.yml up --build --abort-on-container-exit --exit-code-from api-tests` |
+| Type checks     | A TypeScript error in `web` or `admin`, or in a package they use                                                                | `pnpm install`, then `pnpm turbo run check:types --filter=web --filter=admin`                                                                                   |
+| Images          | The web, admin or backend image no longer builds from Plane's Dockerfiles                                                       | `docker build -f apps/web/Dockerfile.web .` (admin: `apps/admin/Dockerfile.admin`; backend: `docker build -f apps/api/Dockerfile.api apps/api`)                 |
 
 gitleaks prints what it finds with the secret itself hidden. A secret that reached a commit is no longer secret, even after the commit is changed: replace it where it is used, then remove it from the branch.
 

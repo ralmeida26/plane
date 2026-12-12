@@ -69,6 +69,20 @@ jobs:
 
   # The jobs below check the pull request merged into main (actions/checkout's default for pull requests).
 
+  # Every line we add to or remove from one of Plane's files carries TEAMOS:, compared with the Plane
+  # release main is built on (the upstream branch, or Plane's release tag), so it needs all history.
+  markers:
+    name: TEAMOS markers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check every change to a Plane file is marked
+        run: python3 -I teamos/ci/check-markers.py
+
   # Plane's API test suite, and ours beside it, in Plane's own test stack (docker-compose-test.yml, as
   # Plane's AGENTS.md runs it). Plane's own pull request workflow only lints the API.
   api-tests:
