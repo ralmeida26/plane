@@ -6,6 +6,7 @@
 import { useContext } from "react";
 import { StoreContext } from "@/lib/store-context";
 import type { ITeamosAccessStore } from "@/teamos/store/access.store";
+import type { ITeamosPeopleStore } from "@/teamos/store/people.store";
 import type { ITeamosStructureStore } from "@/teamos/store/structure.store";
 
 /** What the signed-in person may do in each workspace, from Plane's root store. */
@@ -20,4 +21,11 @@ export const useTeamosStructure = (): ITeamosStructureStore => {
   const context = useContext(StoreContext);
   if (context === undefined) throw new Error("useTeamosStructure must be used within StoreProvider");
   return context.teamos.structure;
+};
+
+/** The people of each workspace's chart, and their profiles, from Plane's root store. */
+export const useTeamosPeople = (): ITeamosPeopleStore => {
+  const context = useContext(StoreContext);
+  if (context === undefined) throw new Error("useTeamosPeople must be used within StoreProvider");
+  return context.teamos.people;
 };

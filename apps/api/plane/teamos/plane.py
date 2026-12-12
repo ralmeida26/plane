@@ -19,6 +19,7 @@ from plane.db.models import (
     UserNotificationPreference,
     Workspace,
     WorkspaceMember,
+    WorkspaceMemberInvite,
 )
 from plane.db.models.session import SessionStore
 from plane.license.models import Instance, InstanceAdmin
@@ -40,6 +41,7 @@ __all__ = [
     "UserNotificationPreference",
     "Workspace",
     "WorkspaceMember",
+    "WorkspaceMemberInvite",
     "invalidate_cache_directly",
     "log_exception",
 ]

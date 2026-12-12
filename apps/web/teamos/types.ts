@@ -127,6 +127,83 @@ export type TTeamosStructureChange = {
   moved?: number;
 };
 
+/** Whether a person is in the chart today, is due to start, or has left. */
+export type TTeamosPersonStatus = "active" | "upcoming" | "left";
+
+type TTeamosNamed = { id: string; name: string };
+
+/** A person as a list or a card shows them. image_url is their Plane login's profile picture. */
+export type TTeamosPersonCard = {
+  id: string;
+  full_name: string;
+  status: TTeamosPersonStatus;
+  role: TTeamosNamed | null;
+  department: TTeamosNamed | null;
+  image_url: string | null;
+};
+
+/** A person with everything their profile shows. */
+export type TTeamosPerson = TTeamosPersonCard & {
+  level: TTeamosNamed | null;
+  /** The role they report to: their own, else what the role map says. */
+  reporting_role: TTeamosNamed | null;
+  /** Their own reporting role, only when it differs from the role map. */
+  reports_to_role_id: string | null;
+  manager: TTeamosPersonCard | null;
+  start_date: string;
+  end_date: string | null;
+  /** Shown to whoever may edit the chart, and to the person themself; otherwise null. */
+  email: string | null;
+  /** The name of their Plane login, when it is linked. */
+  login: string | null;
+};
+
+/** A role as the add and edit forms offer it. */
+export type TTeamosPeopleRole = {
+  id: string;
+  name: string;
+  department: TTeamosNamed;
+  level: TTeamosNamed & { rank: number };
+  reports_to_role_id: string | null;
+};
+
+/** A member of the workspace who is not in the chart yet. */
+export type TTeamosCandidate = { user_id: string; name: string; email: string; image_url: string | null };
+
+/** GET …/people/: the people in the chart; roles and can_be_added only for whoever may edit it. */
+export type TTeamosPeople = {
+  can_edit: boolean;
+  edit_refusal: string | null;
+  today: string;
+  people: TTeamosPerson[];
+  roles?: TTeamosPeopleRole[];
+  can_be_added?: TTeamosCandidate[];
+};
+
+/** GET …/people/<id>/: a profile. */
+export type TTeamosProfile = {
+  can_edit: boolean;
+  person: TTeamosPerson;
+  department_path: string[];
+  reports: TTeamosPersonCard[];
+  team: TTeamosPersonCard[];
+};
+
+/** The review step: where a person lands and who their manager will be, before anything is saved. */
+export type TTeamosPersonReview = {
+  role: TTeamosNamed;
+  level: TTeamosNamed;
+  department: (TTeamosNamed & { path: string[] }) | null;
+  reports_to_role: TTeamosNamed | null;
+  default_reports_to_role_id: string | null;
+  manager: { id: string; full_name: string; role: string } | null;
+  notes: string[];
+  /** Adding: the day they join the chart, when it is after today. */
+  starts_on?: string | null;
+  /** Changing: whether their role or reporting role changes. */
+  moving?: boolean;
+};
+
 /** Every refusal of our API has this shape (apps/api/plane/teamos/errors.py). */
 export type TTeamosErrorBody = {
   error: string;
