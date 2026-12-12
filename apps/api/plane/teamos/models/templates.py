@@ -60,11 +60,13 @@ class WorkItemTemplate(WorkspaceModel):
                 Lower("name"),
                 condition=Q(deleted_at__isnull=True),
                 name="teamos_work_item_template_name_unique",
+                violation_error_message="This project already has a work item template with this name.",
             ),
             models.UniqueConstraint(
                 fields=["project"],
                 condition=Q(is_default=True, deleted_at__isnull=True),
                 name="teamos_work_item_template_one_default",
+                violation_error_message="This project already has a default work item template.",
             ),
             one_of("priority", Priority, "teamos_work_item_template_priority_check", null=True),
         ]
@@ -76,5 +78,9 @@ class WorkItemTemplateField(FieldUse):
     class Meta(FieldUse.Meta):
         db_table = "teamos_work_item_template_field"
         constraints = [
-            models.UniqueConstraint(fields=["template", "field"], name="teamos_work_item_template_field_unique")
+            models.UniqueConstraint(
+                fields=["template", "field"],
+                name="teamos_work_item_template_field_unique",
+                violation_error_message="This template already has this field.",
+            )
         ]

@@ -54,7 +54,13 @@ class Setting(WorkspaceModel):
 
     class Meta:
         db_table = "teamos_setting"
-        constraints = [models.UniqueConstraint(fields=["workspace", "key"], name="teamos_setting_key_unique")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workspace", "key"],
+                name="teamos_setting_key_unique",
+                violation_error_message="This setting already has a value in this workspace.",
+            )
+        ]
 
 
 class Channel(models.TextChoices):
@@ -81,7 +87,9 @@ class Notification(WorkspaceModel):
         db_table = "teamos_notification"
         constraints = [
             models.UniqueConstraint(
-                fields=["workspace", "user", "dedupe_key"], name="teamos_notification_dedupe_unique"
+                fields=["workspace", "user", "dedupe_key"],
+                name="teamos_notification_dedupe_unique",
+                violation_error_message="This notification has already been sent.",
             ),
             one_of("channel", Channel, "teamos_notification_channel_check"),
         ]
@@ -100,6 +108,10 @@ class NotificationPref(WorkspaceModel):
     class Meta:
         db_table = "teamos_notification_pref"
         constraints = [
-            models.UniqueConstraint(fields=["workspace", "user"], name="teamos_notification_pref_unique"),
+            models.UniqueConstraint(
+                fields=["workspace", "user"],
+                name="teamos_notification_pref_unique",
+                violation_error_message="This person already has notification preferences in this workspace.",
+            ),
             one_of("channel", Channel, "teamos_notification_pref_channel_check"),
         ]

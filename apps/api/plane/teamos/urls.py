@@ -3,11 +3,13 @@
 
 """The TeamOS API, served under /api/teamos/ (plane/urls.py includes it)."""
 
-from django.urls import path
+from django.urls import path, re_path
 
-from .views import MyAccessEndpoint, TeamosEndpoint
+from .views import MyAccessEndpoint, NoSuchEndpoint, TeamosEndpoint
 
 urlpatterns = [
     path("", TeamosEndpoint.as_view(), name="teamos"),
     path("workspaces/<str:slug>/me/", MyAccessEndpoint.as_view(), name="teamos-me"),
+    # Last: any other address under /api/teamos/ gets a 404 in TeamOS's error shape.
+    re_path(r"^.*$", NoSuchEndpoint.as_view(), name="teamos-no-such-endpoint"),
 ]

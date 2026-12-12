@@ -43,11 +43,13 @@ class TaskTypeTransition(WorkspaceModel):
             models.CheckConstraint(
                 condition=~Q(to_type=F("from_type")) | Q(when_option__isnull=False),
                 name="teamos_task_type_transition_not_self",
+                violation_error_message="A task type can lead to itself only for a chosen answer.",
             ),
             models.UniqueConstraint(
                 fields=["from_type", "to_type", "trigger", "when_option"],
                 nulls_distinct=False,
                 name="teamos_task_type_transition_unique",
+                violation_error_message="This task type already leads to that one on the same trigger and answer.",
             ),
         ]
 
@@ -86,7 +88,9 @@ class TaskSchedule(WorkspaceModel):
         constraints = [
             one_of("frequency", Frequency, "teamos_task_schedule_frequency_check"),
             models.CheckConstraint(
-                condition=Q(interval__gte=1, interval__lte=365), name="teamos_task_schedule_interval_range"
+                condition=Q(interval__gte=1, interval__lte=365),
+                name="teamos_task_schedule_interval_range",
+                violation_error_message="A schedule repeats every 1 to 365 days, weeks, months or years.",
             ),
             # Each side names the column as set or empty: a check that comes out unknown (NULL) passes.
             models.CheckConstraint(
@@ -98,6 +102,9 @@ class TaskSchedule(WorkspaceModel):
                 )
                 | (~Q(frequency=Frequency.WEEKLY) & Q(weekdays__isnull=True)),
                 name="teamos_task_schedule_weekdays_check",
+                violation_error_message=(
+                    "A weekly schedule names at least one weekday, 0 (Monday) to 6 (Sunday); other schedules name none."
+                ),
             ),
             models.CheckConstraint(
                 condition=(
@@ -106,10 +113,15 @@ class TaskSchedule(WorkspaceModel):
                 )
                 | (~Q(frequency=Frequency.MONTHLY) & Q(month_day__isnull=True)),
                 name="teamos_task_schedule_month_day_check",
+                violation_error_message=(
+                    "A monthly schedule names a day of the month, 1 to 31, or -1 for the last day; "
+                    "other schedules name none."
+                ),
             ),
             models.CheckConstraint(
                 condition=Q(ends_on__isnull=True) | Q(ends_on__gte=F("starts_on")),
                 name="teamos_task_schedule_dates",
+                violation_error_message="A schedule cannot end before it starts.",
             ),
         ]
 
@@ -146,6 +158,7 @@ class EscalationStep(WorkspaceModel):
                 fields=["workspace", "task_type", "position"],
                 nulls_distinct=False,
                 name="teamos_escalation_step_unique",
+                violation_error_message="There is already an escalation step at this position.",
             ),
             one_of("escalate_to", EscalateTo, "teamos_escalation_step_to_check"),
             one_of("set_priority", Priority, "teamos_escalation_step_priority_check", null=True),
@@ -153,9 +166,13 @@ class EscalationStep(WorkspaceModel):
                 condition=Q(escalate_to=EscalateTo.ROLE, role__isnull=False)
                 | (~Q(escalate_to=EscalateTo.ROLE) & Q(role__isnull=True)),
                 name="teamos_escalation_step_role_check",
+                violation_error_message="Name a role when the step escalates to a role, and only then.",
             ),
             models.CheckConstraint(
                 condition=Q(position__gte=1, after_working_days__gte=1, after_working_days__lte=365),
                 name="teamos_escalation_step_days_check",
+                violation_error_message=(
+                    "An escalation step's position is 1 or more, and it waits 1 to 365 working days."
+                ),
             ),
         ]
