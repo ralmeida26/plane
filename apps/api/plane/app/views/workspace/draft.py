@@ -43,6 +43,7 @@ from .. import BaseViewSet
 from plane.bgtasks.issue_activities_task import issue_activity
 from plane.utils.issue_filters import issue_filters
 from plane.utils.host import base_host
+from plane.teamos import work_items as teamos_work_items  # TEAMOS: the template's fields and rules
 
 
 def can_write_project(user, slug, project_id):
@@ -272,6 +273,12 @@ class WorkspaceDraftIssueViewSet(BaseViewSet):
             draft_issue.workspace_id,
         )
 
+        # TEAMOS: begin (the org chart's "Create tickets", the template's fields and rules, as a new work item)
+        teamos_refusal, teamos_fields = teamos_work_items.check_create(request, draft_issue.project)
+        if teamos_refusal:
+            return teamos_refusal
+        # TEAMOS: end
+
         serializer = IssueCreateSerializer(
             data=request.data,
             context={
@@ -283,6 +290,7 @@ class WorkspaceDraftIssueViewSet(BaseViewSet):
 
         if serializer.is_valid():
             serializer.save()
+            teamos_work_items.store(teamos_fields, serializer.instance)  # TEAMOS: its field values
 
             issue_activity.delay(
                 type="issue.activity.created",
