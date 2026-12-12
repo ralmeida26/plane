@@ -25,7 +25,7 @@ Plane's `README.md`, `CONTRIBUTING.md` and `AGENTS.md`, at the top of the reposi
 
 ## Upgrading Plane
 
-1. Take one release at a time, in order (v1.5.1 before v1.6.0), within about two weeks of its release. Security fixes go in as soon as Plane publishes them.
+1. When ([ADR 0005](docs/adr/0005-merge-plane-releases-before-go-live.md)): `main` stays on Plane v1.5.0 while TeamOS is built (phases 0 to 5). In phase 6, before anyone uses TeamOS, merge every release published since, one at a time and in order (v1.5.1 before v1.5.2). After go-live, merge each new release within about two weeks of its release, and security fixes as soon as Plane publishes them.
 2. Move `upstream` to the release tag, and open a pull request that merges `upstream` into `main`.
 3. Fix the conflicts. They can only be in lines marked `TEAMOS:`. Read Plane's release notes, and drop any TeamOS feature Plane now does itself.
 4. Merge with a merge commit, never a squash, so the repository keeps Plane's history.
