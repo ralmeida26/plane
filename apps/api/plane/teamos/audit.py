@@ -18,8 +18,9 @@ from django.db.models import Q
 from .errors import TeamosError
 from .models import Audit
 from .models.activity import AuditArea
+from .system import NAME
 
-SYSTEM = "System"
+SYSTEM = NAME  # the name of an audit row TeamOS wrote by itself
 SUMMARY_LIMIT = 1000
 PAGE_SIZE, MAX_PAGE_SIZE = 100, 300
 
