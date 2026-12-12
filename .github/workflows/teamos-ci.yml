@@ -1,0 +1,37 @@
+# TeamOS checks on every pull request into main (teamos/CONTRIBUTING.md, "Checks on every pull request").
+# Plane's own workflows run on pull requests into preview; this file is ours, not Plane's.
+name: TeamOS CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teamos-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: Secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Scan our commits for secrets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: teamos/ci/scan-secrets.sh "$BASE" "$HEAD"
