@@ -7,8 +7,9 @@ When a Plane release renames or moves one of these, this file and its tests brea
 ours that uses it. Users are referred to with settings.AUTH_USER_MODEL, as Plane's own models do.
 """
 
-from plane.db.models import Issue, Label, Project, State, Workspace
+from plane.app.permissions import ROLE
+from plane.db.models import Issue, Label, Project, State, Workspace, WorkspaceMember
 
 
 
-__all__ = ["Issue", "Label", "Project", "State", "Workspace"]
+__all__ = ["ROLE", "Issue", "Label", "Project", "State", "Workspace", "WorkspaceMember"]
