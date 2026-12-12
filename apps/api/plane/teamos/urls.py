@@ -5,8 +5,9 @@
 
 from django.urls import path
 
-from .views import TeamosEndpoint
+from .views import MyAccessEndpoint, TeamosEndpoint
 
 urlpatterns = [
     path("", TeamosEndpoint.as_view(), name="teamos"),
+    path("workspaces/<str:slug>/me/", MyAccessEndpoint.as_view(), name="teamos-me"),
 ]
