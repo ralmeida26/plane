@@ -1,8 +1,9 @@
 # Copyright (c) 2026-present Axxion and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""The audit trail, the workspace settings, saved filters and notifications. Rebuilt from test-plane's
-custom_audit, custom_setting, custom_saved_filter, custom_notification and custom_notification_pref.
+"""The audit trail, the workspace and installation settings, saved filters and notifications. Rebuilt from
+test-plane's custom_audit, custom_setting, custom_saved_filter, custom_notification and
+custom_notification_pref; the installation settings were environment variables there (MAX_WORKSPACES).
 """
 
 from django.conf import settings
@@ -11,7 +12,19 @@ from django.db.models import F
 from django.db.models.functions import Lower
 
 from ..plane import Issue
-from .base import PLANE, WorkspaceModel, one_of
+from .base import PLANE, TeamosModel, WorkspaceModel, one_of
+
+
+class InstanceSetting(TeamosModel):
+    """A setting of the whole installation, set in God mode (God mode › TeamOS), one row per key. A key
+    without a row has its default (workspaces.py has the workspace limit's)."""
+
+    key = models.CharField(max_length=255, unique=True)
+    value = models.JSONField()
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name=PLANE)
+
+    class Meta:
+        db_table = "teamos_instance_setting"
 
 
 class AuditArea(models.TextChoices):

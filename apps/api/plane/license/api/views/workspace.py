@@ -14,6 +14,7 @@ from plane.license.api.permissions import InstanceAdminPermission
 from plane.db.models import Workspace, WorkspaceMember, Project
 from plane.license.api.serializers import WorkspaceSerializer
 from plane.utils.constants import RESTRICTED_WORKSPACE_SLUGS
+from plane.teamos import workspaces as teamos_workspaces  # TEAMOS: workspaces in God mode only, so many an installation
 
 
 class InstanceWorkSpaceAvailabilityCheckEndpoint(BaseAPIView):
@@ -88,6 +89,8 @@ class InstanceWorkSpaceEndpoint(BaseAPIView):
                 )
 
             if serializer.is_valid(raise_exception=True):
+                if refusal := teamos_workspaces.room():  # TEAMOS: no more workspaces than the installation may hold
+                    return refusal  # TEAMOS: with the reason
                 serializer.save(owner=request.user)
                 # Create Workspace member
                 _ = WorkspaceMember.objects.create(
@@ -96,6 +99,7 @@ class InstanceWorkSpaceEndpoint(BaseAPIView):
                     role=20,
                     company_role=request.data.get("company_role", ""),
                 )
+                teamos_workspaces.created(serializer.data["id"], request.user, in_god_mode=True)  # TEAMOS: audit trail
                 return Response(serializer.data, status=status.HTTP_201_CREATED)
             return Response(
                 [serializer.errors[error][0] for error in serializer.errors],

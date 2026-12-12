@@ -7,6 +7,7 @@ from django.urls import path, re_path
 
 from .people import Chart, PeopleList, PersonDetail, PlannedMove
 from .views import AuditEndpoint, MyAccessEndpoint, NoSuchEndpoint, TeamosEndpoint
+from .instance import InstanceSettings
 from .structure import (
     DepartmentDetail,
     DepartmentList,
@@ -23,6 +24,8 @@ from .structure import (
 
 urlpatterns = [
     path("", TeamosEndpoint.as_view(), name="teamos"),
+    # God mode (instance.py): Plane reads God mode's session for an address with "instances" in it
+    path("instances/settings/", InstanceSettings.as_view(), name="teamos-instance-settings"),
     path("workspaces/<str:slug>/me/", MyAccessEndpoint.as_view(), name="teamos-me"),
     path("workspaces/<str:slug>/audit/", AuditEndpoint.as_view(), name="teamos-audit"),
     # Structure: levels, departments, roles and their settings (structure.py).

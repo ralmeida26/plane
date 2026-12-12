@@ -23,6 +23,7 @@ from plane.license.utils.instance_value import get_configuration_value
 from plane.utils.cache import cache_response, invalidate_cache
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_control
+from plane.teamos import workspaces as teamos_workspaces  # TEAMOS: workspaces in God mode only, so many an installation
 
 
 class InstanceEndpoint(BaseAPIView):
@@ -119,6 +120,7 @@ class InstanceEndpoint(BaseAPIView):
         # Authentication
         data["enable_signup"] = ENABLE_SIGNUP == "1"
         data["is_workspace_creation_disabled"] = DISABLE_WORKSPACE_CREATION == "1"
+        data["is_workspace_creation_disabled"] |= teamos_workspaces.full()  # TEAMOS: none at the workspace limit
         data["is_google_enabled"] = IS_GOOGLE_ENABLED == "1"
         data["is_github_enabled"] = IS_GITHUB_ENABLED == "1"
         data["is_gitlab_enabled"] = IS_GITLAB_ENABLED == "1"

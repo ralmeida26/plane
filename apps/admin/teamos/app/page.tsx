@@ -5,14 +5,13 @@
 
 import type { MetaFunction } from "react-router";
 import { PageWrapper } from "@/components/common/page-wrapper";
+import { WorkspaceLimitSetting } from "@/teamos/components/workspace-limit-setting";
 
-/** /god-mode/teamos/: the settings of TeamOS for this installation. Each feature adds its settings here. */
+/** /god-mode/teamos/: the settings of TeamOS for this installation (each feature adds its own): Workspaces. */
 export default function TeamosSettingsPage() {
   return (
     <PageWrapper header={{ title: "TeamOS", description: "Settings of TeamOS for this installation." }}>
-      <p className="py-4 text-body-sm-regular text-secondary">
-        The settings of TeamOS that belong to this whole installation appear here as they are added.
-      </p>
+      <WorkspaceLimitSetting />
     </PageWrapper>
   );
 }
