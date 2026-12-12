@@ -14,7 +14,7 @@ Each file here records one decision about TeamOS: what we knew, what we chose, a
 
 1. Copy the template below into a new file with the next number and a few words of the title: `0006-short-title.md`.
 2. Write it in plain words, and keep it short: a page at most.
-3. Add it to the table above, and open a pull request with the type `docs(adr)`.
+3. Add it to the table above, and open a pull request.
 
 A record is never rewritten once it is accepted. When a decision changes, write a new record, and set the old one's status to "Superseded by 00NN".
 
