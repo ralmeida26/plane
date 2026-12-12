@@ -24,6 +24,7 @@ from plane.authentication.adapter.error import (
 )
 from plane.authentication.rate_limit import AuthenticationThrottle
 from plane.license.utils.instance_value import get_configuration_value
+from plane.teamos import signup as teamos_signup  # TEAMOS: sign-up by invitation only, sign-in by code
 
 
 class EmailCheckEndpoint(APIView):
@@ -78,6 +79,13 @@ class EmailCheckEndpoint(APIView):
             return Response(exc.get_error_dict(), status=status.HTTP_400_BAD_REQUEST)
         # Check if a user already exists with the given email
         existing_user = User.objects.filter(email=email).first()
+
+        # TEAMOS: begin (sign-up by invitation only, with the reason; by code while codes are the only way in)
+        if refusal := teamos_signup.refusal(request, email):
+            return refusal
+        if existing_user and teamos_signup.by_code(smtp_configured, is_magic_login_enabled):
+            return Response({"existing": True, "status": "MAGIC_CODE"}, status=status.HTTP_200_OK)
+        # TEAMOS: end
 
         # If existing user
         if existing_user:
