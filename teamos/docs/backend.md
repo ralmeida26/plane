@@ -15,7 +15,7 @@ The app's label is `teamos`, so a model `Foo` gets the table `teamos_foo` beside
 
 ## Tables
 
-The models are in `apps/api/plane/teamos/models/`, one file per area. Migration `0001_initial` is test-plane's `custom_*` tables (`plane-app/org/schema.sql`), rebuilt as Django models. Migration `0002_shaped_for_any_company` reshapes tasks and templates so that any company's process fits ([ADR 0006](adr/0006-shared-with-other-companies.md)); see [Shaped for any company](#shaped-for-any-company).
+The models are in `apps/api/plane/teamos/models/`, one file per area. Migration `0001_initial` is test-plane's `custom_*` tables (`plane-app/org/schema.sql`), rebuilt as Django models. Migration `0002_shaped_for_any_company` reshapes tasks and templates so that any company's process fits ([ADR 0006](adr/0006-shared-with-other-companies.md)); see [Shaped for any company](#shaped-for-any-company). Migration `0003_rule_reasons` gives every rule its reason ([Errors](#errors)); it changes no table.
 
 What changed from test-plane's tables:
 
@@ -75,14 +75,15 @@ A link from one of our tables to one of Plane's has `related_name="+"`:
 
 ## The API
 
-Everything is under `/api/teamos/`. Plane's proxy already sends `/api/*` to the `api` container, so nothing changes in the proxy. Our views extend Plane's `BaseAPIView`: a request needs Plane's own session, the one the web app signs in with, and a request without one gets `401`.
+Everything is under `/api/teamos/`. Plane's proxy already sends `/api/*` to the `api` container, so nothing changes in the proxy. Our views extend `TeamosView` (`views.py`), which extends Plane's `BaseAPIView`: a request needs Plane's own session, the one the web app signs in with, and a request without one gets `401`. Every error comes back in one shape ([Errors](#errors)).
 
 | Method and path | Who | Returns |
 | --- | --- | --- |
 | `GET /api/teamos/` | any signed-in user | `{"name": "TeamOS"}`: shows that TeamOS is installed |
 | `GET /api/teamos/workspaces/<slug>/me/` | an active member of the workspace | What the user may do there (below), so a page shows only what they can use |
+| Any other address under `/api/teamos/` | any signed-in user | `404` with "There is no TeamOS API at this address.", or, when only the last slash is missing, "Add a slash at the end of the address: …/" |
 
-A view under `/api/teamos/workspaces/<slug>/` extends `WorkspaceEndpoint` (`views.py`): only active members of that workspace get in. Anyone else, and a slug that does not exist, gets `403` with `{"detail": "You are not a member of this workspace."}`.
+A view under `/api/teamos/workspaces/<slug>/` extends `WorkspaceEndpoint` (`views.py`): only active members of that workspace get in. Anyone else, and a slug that does not exist, gets `403` with `{"error": "You are not a member of this workspace.", "code": "not_a_member"}`.
 
 ## Permissions
 
@@ -99,7 +100,7 @@ A role with named departments (`assign_scope` `named`) uses its own list from `t
 
 The rules read positions in the chart and the order of the levels, never a name, so they hold for any company's chart. `test_rolemap.py` runs them on two companies of different shapes.
 
-`Access` (`permissions.py`) holds one user's access to one workspace. A view checks a permission with `access.can("can_assign")`, and `access.refusal("can_assign")` gives the reason to show: "You may not assign work: your role, Handler, does not allow it." or "You may not assign work: you are not in this workspace's org chart."
+`Access` (`permissions.py`) holds one user's access to one workspace. A view checks a permission with `access.can("can_assign")`, or refuses with `access.require("can_assign")`: `403`, code `not_allowed`, and the reason `access.refusal("can_assign")` gives: "You may not assign work: your role, Handler, does not allow it." or "You may not assign work: you are not in this workspace's org chart."
 
 `GET /api/teamos/workspaces/<slug>/me/` returns:
 
@@ -112,9 +113,40 @@ The rules read positions in the chart and the order of the levels, never a name,
 | `visible_departments` | The departments whose work and people the user may see; `null` means all |
 | `assignable_departments` | The departments whose members the user may assign work to; `null` means any |
 
+## Errors
+
+Every error from `/api/teamos/` has one shape, so a page shows the real reason as it is (CONTRIBUTING.md, rule 6). `TeamosView.handle_exception` builds it with `errors.py`:
+
+```json
+{"error": "A level with this name already exists.", "code": "conflict", "rule": "teamos_level_name_unique"}
+```
+
+- `error`: the reason, in words the person can act on. Always there.
+- `code`: what kind of error, for code that reacts to it. Always there.
+- `fields`: for an input error, `{field: reason}` for each field.
+- `rule`: for a refusal by a database rule, the constraint's name.
+
+| What went wrong | Status | `code` | `error` |
+| --- | --- | --- | --- |
+| A view raised `TeamosError(message, code=…, status=…)` | as given, else `400` | as given, else `invalid` | the message; any other keyword is added to the body |
+| Not signed in | `401`, as Plane's own handler | `not_authenticated` | "Sign in to Plane first." |
+| Not an active member of the workspace | `403` | `not_a_member` | "You are not a member of this workspace." |
+| `access.require()` refused | `403` | `not_allowed` | "You may not assign work: your role, Handler, does not allow it." |
+| A DRF or Django validation error | `400` | `invalid` | "name: This field is required.", with `fields` |
+| A unique rule | `409` | `conflict` | the rule's reason, with `rule` |
+| A check rule | `400` | `invalid` | the rule's reason, with `rule` |
+| A required column left empty | `400` | `invalid` | "<column> is required." |
+| A reference to a row that does not exist | `400` | `invalid` | "It refers to a department that does not exist." |
+| A delete that `RESTRICT` or `PROTECT` stops | `409` | `in_use` | "It cannot be deleted while 2 task type fields still use it." |
+| `Model.DoesNotExist` | `404` | `not_found` | "This role does not exist, or it has been deleted." |
+| Any other DRF error | its own | DRF's code | DRF's message; "Not found." and the generic permission message get plain words |
+| Anything else | `500` | `server_error` | "TeamOS could not finish this because of an unexpected error (KeyError). It has been logged." The exception goes to Plane's `plane.exception` log; its text is not shown |
+
+**Each rule's reason is written next to the rule**, as its `violation_error_message` in the models, so Django's own model validation shows the same words. `one_of()` writes it for a choice ("assign_scope must be one of: own, named, any."). Postgres's own check on a positive number column (`<table>_<column>_check`) reads "Turnaround days cannot be negative.". `test_errors.py` fails when a new rule has no reason of its own.
+
 ## Tests
 
-Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry over from test-plane: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company unlike test-plane's, an IT support desk. `test_rolemap.py` checks the role map without a database, and `test_permissions.py` checks `Access` and the `me` endpoint. To run only ours:
+Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry over from test-plane: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company unlike test-plane's, an IT support desk. `test_rolemap.py` checks the role map without a database, `test_permissions.py` checks `Access` and the `me` endpoint, and `test_errors.py` checks the error shape, each kind of error and that every rule has its reason. To run only ours:
 
 ```bash
 docker compose -f docker-compose-test.yml run --rm --build api-tests pytest plane/teamos

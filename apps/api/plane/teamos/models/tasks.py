@@ -38,12 +38,17 @@ class TaskType(WorkspaceModel):
         db_table = "teamos_task_type"
         constraints = [
             models.UniqueConstraint(
-                F("workspace"), Lower("name"), condition=Q(retired_at__isnull=True), name="teamos_task_type_name_unique"
+                F("workspace"),
+                Lower("name"),
+                condition=Q(retired_at__isnull=True),
+                name="teamos_task_type_name_unique",
+                violation_error_message="A task type with this name already exists.",
             ),
             one_of("default_priority", Priority, "teamos_task_type_priority_check"),
             models.CheckConstraint(
                 condition=Q(turnaround_days__isnull=True) | Q(turnaround_days__lte=365),
                 name="teamos_task_type_turnaround_check",
+                violation_error_message="The turnaround is at most 365 days.",
             ),
         ]
 
@@ -73,6 +78,7 @@ class IntakeTemplate(WorkspaceModel):
                 Lower("name"),
                 condition=Q(retired_at__isnull=True),
                 name="teamos_intake_template_name_unique",
+                violation_error_message="An intake template with this name already exists.",
             ),
         ]
 
@@ -82,7 +88,13 @@ class TaskTypeField(FieldUse):
 
     class Meta(FieldUse.Meta):
         db_table = "teamos_task_type_field"
-        constraints = [models.UniqueConstraint(fields=["task_type", "field"], name="teamos_task_type_field_unique")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["task_type", "field"],
+                name="teamos_task_type_field_unique",
+                violation_error_message="This task type already has this field.",
+            )
+        ]
 
 
 class IntakeTemplateField(FieldUse):
@@ -91,7 +103,11 @@ class IntakeTemplateField(FieldUse):
     class Meta(FieldUse.Meta):
         db_table = "teamos_intake_template_field"
         constraints = [
-            models.UniqueConstraint(fields=["template", "field"], name="teamos_intake_template_field_unique")
+            models.UniqueConstraint(
+                fields=["template", "field"],
+                name="teamos_intake_template_field_unique",
+                violation_error_message="This intake template already has this field.",
+            )
         ]
 
 
@@ -106,7 +122,11 @@ class IntakeTemplateFirstType(TeamosModel):
         db_table = "teamos_intake_template_first_type"
         ordering = ["position"]
         constraints = [
-            models.UniqueConstraint(fields=["template", "task_type"], name="teamos_intake_template_first_type_unique"),
+            models.UniqueConstraint(
+                fields=["template", "task_type"],
+                name="teamos_intake_template_first_type_unique",
+                violation_error_message="This intake template already starts this task type.",
+            ),
         ]
 
 
@@ -164,11 +184,13 @@ class Task(WorkspaceModel):
                 fields=["previous_issue", "transition"],
                 condition=Q(previous_issue__isnull=False, transition__isnull=False),
                 name="teamos_task_once_per_transition",
+                violation_error_message="This work item has already led to its next task.",
             ),
             models.UniqueConstraint(
                 fields=["schedule", "scheduled_for"],
                 condition=Q(schedule__isnull=False),
                 name="teamos_task_once_per_date",
+                violation_error_message="This schedule has already made its task for this date.",
             ),
         ]
         indexes = [models.Index(fields=["workspace", "department"], name="teamos_task_department_idx")]
