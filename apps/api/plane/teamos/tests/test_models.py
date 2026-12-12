@@ -63,7 +63,7 @@ def chart(workspace):
 def test_every_table_is_ours():
     """Every table of the app is named teamos_*, so none can be taken for one of Plane's."""
     tables = [m._meta.db_table for m in apps.get_app_config("teamos").get_models(include_auto_created=True)]
-    assert len(tables) == 21
+    assert len(tables) == 30
     assert all(t.startswith("teamos_") for t in tables), [t for t in tables if not t.startswith("teamos_")]
 
 
@@ -166,14 +166,13 @@ class TestTasks:
         assert Task.objects.filter(pk=issue.pk).exists()
 
     def test_task_type_rules(self, workspace):
-        survey = TaskType.objects.create(workspace=workspace, name="Survey", turnaround_days=5)
+        TaskType.objects.create(workspace=workspace, name="Survey", turnaround_days=5)
         with transaction.atomic(), refused(match="teamos_task_type_turnaround_check"):
             TaskType.objects.create(workspace=workspace, name="Forever", turnaround_days=366)
         with transaction.atomic(), refused(match="teamos_task_type_priority_check"):
             TaskType.objects.create(workspace=workspace, name="Odd", default_priority="critical")
-        survey.next_type = survey
-        with transaction.atomic(), refused(match="teamos_task_type_not_self"):
-            survey.save()
+        with transaction.atomic(), refused(match="teamos_task_type_name_unique"):
+            TaskType.objects.create(workspace=workspace, name="SURVEY")
 
     def test_an_intake_starts_with_its_types_in_order(self, workspace):
         survey = TaskType.objects.create(workspace=workspace, name="Survey")

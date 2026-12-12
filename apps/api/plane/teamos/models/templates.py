@@ -12,14 +12,16 @@ from django.db.models.functions import Lower
 
 from ..plane import Label, Project, State
 from .base import PLANE, Priority, WorkspaceModel, one_of
+from .fields import Field, FieldUse
 from .org import Role
 
 
 class WorkItemTemplate(WorkspaceModel):
     """What a new work item of the project starts with, and the fields it must carry.
 
-    title may name a field as {Field label}; fields is [{key, label, type: text|number|date|choice,
-    required, options}]. A template is removed by setting deleted_at, and its name is free again.
+    title may name a field by key ({key}). The fields are the workspace's own (fields.py), and their
+    values are stored on the work item. A template is removed by setting deleted_at, and its name is
+    free again.
     """
 
     project = models.ForeignKey(Project, on_delete=models.CASCADE, related_name=PLANE)
@@ -43,7 +45,7 @@ class WorkItemTemplate(WorkspaceModel):
     )
     # A new work item must have an assignee.
     assignee_required = models.BooleanField(default=False)
-    fields = models.JSONField(default=list)
+    fields = models.ManyToManyField(Field, through="WorkItemTemplateField", related_name="+", blank=True)
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name=PLANE
     )
@@ -67,4 +69,14 @@ class WorkItemTemplate(WorkspaceModel):
                 name="teamos_work_item_template_one_default",
             ),
             one_of("priority", Priority, "teamos_work_item_template_priority_check", null=True),
+        ]
+
+
+class WorkItemTemplateField(FieldUse):
+    template = models.ForeignKey(WorkItemTemplate, on_delete=models.CASCADE, related_name="+")
+
+    class Meta(FieldUse.Meta):
+        db_table = "teamos_work_item_template_field"
+        constraints = [
+            models.UniqueConstraint(fields=["template", "field"], name="teamos_work_item_template_field_unique")
         ]
