@@ -9,6 +9,8 @@ from .people import Chart, PeopleList, PersonDetail, PersonLine, PlannedMove
 from .designations import Designations, MemberDesignation
 from .intake_templates import IntakeTemplateDetail, IntakeTemplateList
 from .task_types import TaskTypeDetail, TaskTypeList
+from .tasks_project import TasksProjectEndpoint
+from .work_tasks import TaskList
 from .work_item_templates import TemplateDetail, TemplateList
 from .views import (
     AuditEndpoint,
@@ -115,6 +117,9 @@ urlpatterns = [
         IntakeTemplateDetail.as_view(),
         name="teamos-intake-template",
     ),
+    # The Tasks project and its tasks (tasks_project.py, work_tasks.py)
+    path("workspaces/<str:slug>/tasks/project/", TasksProjectEndpoint.as_view(), name="teamos-tasks-project"),
+    path("workspaces/<str:slug>/tasks/", TaskList.as_view(), name="teamos-tasks"),
     # People (people.py)
     path("workspaces/<str:slug>/chart/", Chart.as_view(), name="teamos-chart"),
     # Designations on the Members page (designations.py)
