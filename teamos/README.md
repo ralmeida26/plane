@@ -1,10 +1,12 @@
 # TeamOS
 
-TeamOS is Axxion's set of company apps (the org chart, tasks and tickets, work item templates, the task rules, notifications, the dashboard and surveyor jobs), built into this copy of Plane Community Edition. People use one app: the TeamOS pages sit in Plane's own sidebar and use Plane's own sign-in.
+TeamOS is a set of company apps (the org chart, tasks and tickets, work item templates, the task rules, notifications, the dashboard and surveyor jobs), built into this copy of Plane Community Edition by Axxion. People use one app: the TeamOS pages sit in Plane's own sidebar and use Plane's own sign-in.
+
+TeamOS is shared with other companies ([ADR 0006](docs/adr/0006-shared-with-other-companies.md)). Each company runs its own installation, with one workspace, and sets up its own role map, task types, templates and projects there. Nothing in the code belongs to one company, and a feature only some companies need, such as surveyor jobs, is a module each company turns on.
 
 This repository is Plane's code with our changes on top. Everything that is ours is either in a `teamos` folder or is a small change to one of Plane's files, marked `TEAMOS:`.
 
-Each feature is rebuilt from the apps Axxion runs today (the test-plane repository). Those stay the reference for how a feature behaves until TeamOS replaces them.
+Each feature is rebuilt from the apps Axxion runs today (the test-plane repository). Those stay the reference for how a feature behaves until TeamOS replaces them; their fixed projects (`TSK`, `SRV`) become one company's setup, not code.
 
 ## Where TeamOS code lives
 
