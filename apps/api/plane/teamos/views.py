@@ -9,8 +9,8 @@ from rest_framework.response import Response
 
 from plane.app.views.base import BaseAPIView
 
-from . import audit
-from .errors import error_response
+from . import audit, invitations
+from .errors import TeamosError, error_response
 from .permissions import IsWorkspaceMember
 
 
@@ -59,6 +59,38 @@ class AuditEndpoint(WorkspaceEndpoint):
             {"entries": [audit.as_dict(row) for row in rows], "next_before": next_before},
             status=status.HTTP_200_OK,
         )
+
+
+class InvitationsEndpoint(WorkspaceEndpoint):
+    """For Plane's Members settings page, whose invitations only a workspace admin sees and changes."""
+
+    def require_admin(self):
+        if not self.access.is_admin:
+            raise TeamosError(
+                "Only an admin of the workspace sees its invitations and sends them again, as in Plane's "
+                "Members settings.",
+                code="not_allowed",
+                status=403,
+            )
+
+
+class InvitationList(InvitationsEndpoint):
+    """GET /api/teamos/workspaces/<slug>/invitations/: the invitations with when each was sent and expires,
+    newest first, and how many days an invitation is valid for (invitations.py)."""
+
+    def get(self, request, slug):
+        self.require_admin()
+        return Response(invitations.pending(self.access.workspace), status=status.HTTP_200_OK)
+
+
+class InvitationResend(InvitationsEndpoint):
+    """POST /api/teamos/workspaces/<slug>/invitations/<id>/resend/: "Resend invite" in the Members settings.
+    A new invitation to the same address with the same role, valid for its days again; the earlier link
+    stops working."""
+
+    def post(self, request, slug, invitation_id):
+        self.require_admin()
+        return Response(invitations.resend(self.access.workspace, request, invitation_id), status=status.HTTP_200_OK)
 
 
 class NoSuchEndpoint(TeamosView):

@@ -24,7 +24,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from . import audit, jobs
+from . import audit, invitations, jobs
 from .models import Person, PersonHistory, Role
 from .models.org import HistoryKind
 from .plane import WorkspaceMember, WorkspaceMemberInvite
@@ -53,11 +53,12 @@ def lower(email):
 
 
 def invitations_of(workspace):
-    """{email, lower-cased: when it was sent} of the workspace's invitations, newest first. Plane deletes
-    an invitation once its person has joined; one accepted by someone who has not signed up yet stays."""
+    """{email, lower-cased: when it was sent} of the workspace's invitations that have not expired (an
+    expired one can no longer be accepted), newest first. Plane deletes an invitation once its person has
+    joined; one accepted by someone who has not signed up yet stays."""
     out = {}
     for email, sent in (
-        WorkspaceMemberInvite.objects.filter(workspace=workspace)
+        invitations.live(WorkspaceMemberInvite.objects.filter(workspace=workspace))
         .order_by("-created_at")
         .values_list("email", "created_at")
     ):

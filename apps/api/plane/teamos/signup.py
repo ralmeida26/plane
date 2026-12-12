@@ -19,9 +19,9 @@ without an invite" off (ENABLE_SIGNUP), "Unique codes" on (ENABLE_MAGIC_LINK_LOG
   password. by_code() sends it to the code instead; Plane signs in an account with a password by code too.
 
 Let through as Plane has it: a member of a workspace, an instance admin, an address with an invitation
-waiting, and anyone already signed in (the change-email dialog asks the same question). With Plane's
-"Allow anyone to sign up" on, refusal() lets everybody through; with "Passwords" on, by_code() changes
-nothing. Public boards (POST /auth/spaces/...) keep Plane's own checks.
+that has not expired (invitations.py), and anyone already signed in (the change-email dialog asks the
+same question). With Plane's "Allow anyone to sign up" on, refusal() lets everybody through; with
+"Passwords" on, by_code() changes nothing. Public boards (POST /auth/spaces/...) keep Plane's own checks.
 """
 
 import os
@@ -29,11 +29,18 @@ import os
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.authentication.adapter.error import AUTHENTICATION_ERROR_CODES, AuthenticationException
-from plane.db.models import User, WorkspaceMember, WorkspaceMemberInvite
-from plane.license.models import InstanceAdmin
-from plane.license.utils.instance_value import get_configuration_value
+from . import invitations
+from .plane import (
+    AUTHENTICATION_ERROR_CODES,
+    AuthenticationException,
+    InstanceAdmin,
+    User,
+    WorkspaceMember,
+    WorkspaceMemberInvite,
+    get_configuration_value,
+)
 
+INVITATION_EXPIRED = "INVITATION_EXPIRED"
 INVITATION_REQUIRED = "INVITATION_REQUIRED"
 NOT_A_MEMBER = "NOT_A_MEMBER"
 NOT_A_MEMBER_ANY_MORE = "NOT_A_MEMBER_ANY_MORE"
@@ -62,18 +69,25 @@ def reason(email):
     memberships = WorkspaceMember.objects.filter(member=user, workspace__deleted_at__isnull=True)
     if user and (InstanceAdmin.objects.filter(user=user).exists() or memberships.filter(is_active=True).exists()):
         return None
-    invitations = WorkspaceMemberInvite.objects.filter(email=email, workspace__deleted_at__isnull=True)
+    waiting = invitations.live(WorkspaceMemberInvite.objects.filter(email=email, workspace__deleted_at__isnull=True))
     if user:
         # An account's accepted invitation has been used: Plane deletes it when an account accepts, and
         # keeps it after a new address signs up with it.
-        invitations = invitations.filter(accepted=False)
-    if invitations.exists():
+        waiting = waiting.filter(accepted=False)
+    if waiting.exists():
         return None
     if user and memberships.filter(is_active=False).exists():
         return (
             NOT_A_MEMBER_ANY_MORE,
             f"{email} is no longer a member of the workspace. To come back, ask an admin of the workspace "
             "to invite this address again.",
+        )
+    expired = invitations.expired_on(email, account=bool(user))
+    if expired:
+        return (
+            INVITATION_EXPIRED,
+            f"The invitation for {email} expired on {expired}. Invitations are valid for {invitations.VALID_DAYS} "
+            f"days: {invitations.SEND_IT_AGAIN}.",
         )
     if user:
         return (
