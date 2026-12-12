@@ -10,9 +10,12 @@ back at its end (pytest-django's django_db), so a test leaves no data behind.
 
 import pytest
 
-from plane.db.models import Issue, Project
+from plane.db.models import Issue, Project, Workspace, WorkspaceMember
+from plane.teamos.models import Department, Level, Person, Role
 from plane.tests.conftest import api_client, create_user, session_client, user_data, workspace  # noqa: F401
 from plane.tests.conftest_external import mock_celery, mock_redis  # noqa: F401
+
+from .harbour import LONG_AGO, client_for, user
 
 
 @pytest.fixture
@@ -31,3 +34,53 @@ def issue(project, create_user):  # noqa: F811 (the fixtures imported above)
         created_by=create_user,
         priority="none",
     )
+
+
+@pytest.fixture
+def company(db, create_user):  # noqa: F811 (the fixture imported above)
+    """Harbour: a head of claims over a handler, an HR officer who may edit the chart, and a member who
+    is not in the chart."""
+    ws = Workspace.objects.create(name="Harbour", owner=create_user, slug="harbour")
+    people = {name: user(name) for name in ("head", "handler", "hr", "newcomer")}
+    WorkspaceMember.objects.create(workspace=ws, member=create_user, role=20)
+    for name in people:
+        WorkspaceMember.objects.create(workspace=ws, member=people[name], role=15)
+    top = Level.objects.create(workspace=ws, name="Manager", rank=1)
+    staff = Level.objects.create(workspace=ws, name="Staff", rank=2)
+    claims = Department.objects.create(workspace=ws, name="Claims")
+    hr_dept = Department.objects.create(workspace=ws, name="People")
+    head = Role.objects.create(workspace=ws, department=claims, level=top, name="Head of Claims")
+    handler = Role.objects.create(workspace=ws, department=claims, level=staff, name="Handler", reports_to_role=head)
+    officer = Role.objects.create(
+        workspace=ws, department=hr_dept, level=staff, name="HR Officer", reports_to_role=head, can_edit_chart=True
+    )
+    claims.lead_role = head
+    claims.save()
+    hr_dept.lead_role = officer
+    hr_dept.save()
+    Person.objects.create(
+        workspace=ws, full_name="Lena", email="head@example.com", role=head, user=people["head"], start_date=LONG_AGO
+    )
+    Person.objects.create(
+        workspace=ws,
+        full_name="Hugo",
+        email="handler@example.com",
+        role=handler,
+        user=people["handler"],
+        start_date=LONG_AGO,
+    )
+    Person.objects.create(
+        workspace=ws, full_name="Harper", email="hr@example.com", role=officer, user=people["hr"], start_date=LONG_AGO
+    )
+    return {
+        "ws": ws,
+        "admin": create_user,
+        "top": top,
+        "staff": staff,
+        "claims": claims,
+        "people_dept": hr_dept,
+        "head_role": head,
+        "handler_role": handler,
+        "officer": officer,
+        **people,
+    }

@@ -7,13 +7,12 @@
 import datetime
 
 import pytest
-from rest_framework.test import APIClient
 
-from plane.db.models import User, Workspace, WorkspaceMember
-from plane.teamos.models import Audit, Department, Level, Person, Role
+from plane.teamos.models import Audit, Level, Person, Role
 from plane.teamos.rolemap import RoleMap, RuleError, parse_ladder
 
-LONG_AGO = datetime.date(2020, 1, 1)
+from .harbour import LONG_AGO, client_for
+
 TODAY = datetime.date(2026, 6, 1)
 
 
@@ -102,55 +101,6 @@ class TestChecks:
 
 
 # ---- the endpoints -----------------------------------------------------------------------------
-def user(name):
-    return User.objects.create(email=f"{name}@example.com", username=name, first_name=name.title())
-
-
-def client_for(someone):
-    client = APIClient()
-    client.force_authenticate(user=someone)
-    return client
-
-
-@pytest.fixture
-def company(db, create_user):
-    """Harbour: a head of claims over a handler, an HR officer who may edit the chart, and a member who
-    is not in the chart."""
-    ws = Workspace.objects.create(name="Harbour", owner=create_user, slug="harbour")
-    people = {name: user(name) for name in ("head", "handler", "hr", "newcomer")}
-    WorkspaceMember.objects.create(workspace=ws, member=create_user, role=20)
-    for name in people:
-        WorkspaceMember.objects.create(workspace=ws, member=people[name], role=15)
-    top = Level.objects.create(workspace=ws, name="Manager", rank=1)
-    staff = Level.objects.create(workspace=ws, name="Staff", rank=2)
-    claims = Department.objects.create(workspace=ws, name="Claims")
-    hr_dept = Department.objects.create(workspace=ws, name="People")
-    head = Role.objects.create(workspace=ws, department=claims, level=top, name="Head of Claims")
-    handler = Role.objects.create(workspace=ws, department=claims, level=staff, name="Handler", reports_to_role=head)
-    officer = Role.objects.create(
-        workspace=ws, department=hr_dept, level=staff, name="HR Officer", reports_to_role=head, can_edit_chart=True
-    )
-    claims.lead_role = head
-    claims.save()
-    hr_dept.lead_role = officer
-    hr_dept.save()
-    Person.objects.create(workspace=ws, full_name="Lena", role=head, user=people["head"], start_date=LONG_AGO)
-    Person.objects.create(workspace=ws, full_name="Hugo", role=handler, user=people["handler"], start_date=LONG_AGO)
-    Person.objects.create(workspace=ws, full_name="Harper", role=officer, user=people["hr"], start_date=LONG_AGO)
-    return {
-        "ws": ws,
-        "admin": create_user,
-        "top": top,
-        "staff": staff,
-        "claims": claims,
-        "people_dept": hr_dept,
-        "head_role": head,
-        "handler_role": handler,
-        "officer": officer,
-        **people,
-    }
-
-
 URL = "/api/teamos/workspaces/harbour/structure/"
 
 

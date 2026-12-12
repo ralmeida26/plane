@@ -22,6 +22,8 @@ Plane ships `extended.ts` as an empty list for routes added to its own. `app/rou
     ./(all)/[workspaceSlug]/(projects)/layout.tsx   Plane: the sidebar
       ../teamos/app/layout.tsx              ours: the TeamOS header and the error view
         :workspaceSlug/teamos               ../teamos/app/page.tsx
+        :workspaceSlug/teamos/people        ../teamos/app/people/page.tsx
+        :workspaceSlug/teamos/people/:personId   ../teamos/app/people/profile.tsx
         :workspaceSlug/teamos/structure     ../teamos/app/structure/page.tsx
 ```
 
@@ -29,25 +31,30 @@ A TeamOS page therefore checks the sign-in and the workspace exactly as Plane's 
 
 ## Files
 
-| File                                            | What it is                                                                                                                                                                                       |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/web/teamos/routes.ts`                     | Our routes, nested in Plane's layouts. Route files are named from Plane's `app/` folder, where React Router reads them, so ours start with `../teamos/`                                          |
-| `apps/web/teamos/app/layout.tsx`                | The layout of every TeamOS page: Plane's `AppHeader` with our header, and Plane's `ContentWrapper` around the page. Its `ErrorBoundary` shows the error view                                     |
-| `apps/web/teamos/app/header.tsx`                | The header: a breadcrumb "TeamOS" with Plane's building icon, built as Plane builds its workspace page headers, and the page's name after it on a page under the home (`PAGES`: "Org structure") |
-| `apps/web/teamos/app/page.tsx`                  | `/:workspaceSlug/teamos`, the TeamOS home of a workspace: it says that the company pages appear there as they are added, and shows "Your access in this workspace"                               |
-| `apps/web/teamos/app/structure/page.tsx`        | `/:workspaceSlug/teamos/structure`, Org structure ([below](#org-structure))                                                                                                                      |
-| `apps/web/teamos/components/structure/`         | Its tabs (`levels.tsx`, `departments.tsx`, `roles.tsx`, `permissions.tsx`) and what they share (`common.tsx`: the dialog, the name dialog, the table, `useStructureChange`, the labels)          |
-| `apps/web/teamos/components/page-error.tsx`     | The error view, and `reasonOf(error)`, which turns an error into words                                                                                                                           |
-| `apps/web/teamos/components/sidebar-items.tsx`  | `TEAMOS_SIDEBAR_ITEMS`, the TeamOS pages in Plane's sidebar, and `TeamosSidebarItems`, which draws them                                                                                          |
-| `apps/web/teamos/components/my-access.tsx`      | `MyAccess`: what the signed-in person may do in the workspace, from `GET …/me/`                                                                                                                  |
-| `apps/web/teamos/types.ts`                      | The shapes of our API's answers (`TTeamosAccess`, …) and of its refusals (`TTeamosErrorBody`)                                                                                                    |
-| `apps/web/teamos/services/api.service.ts`       | `TeamosAPIService`, the base of our services, and `TeamosApiError`                                                                                                                               |
-| `apps/web/teamos/services/access.service.ts`    | `TeamosAccessService.getMyAccess(workspaceSlug)`                                                                                                                                                 |
-| `apps/web/teamos/services/structure.service.ts` | `TeamosStructureService`: `getStructure(workspaceSlug)` and `change(workspaceSlug, method, path, data)`                                                                                          |
-| `apps/web/teamos/store/access.store.ts`         | `TeamosAccessStore`: each workspace's access, or why it could not be read, and `can(workspaceSlug, permission)`                                                                                  |
-| `apps/web/teamos/store/structure.store.ts`      | `TeamosStructureStore`: each workspace's structure, or why it could not be read, and `change()`, which keeps the structure the server answers with                                               |
-| `apps/web/teamos/store/root.store.ts`           | `TeamosRootStore`, our stores, held in Plane's root store                                                                                                                                        |
-| `apps/web/teamos/hooks/use-teamos.ts`           | `useTeamosAccess()` and `useTeamosStructure()`, our stores' hooks, read from Plane's store context                                                                                               |
+| File                                            | What it is                                                                                                                                                                                                |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/teamos/routes.ts`                     | Our routes, nested in Plane's layouts. Route files are named from Plane's `app/` folder, where React Router reads them, so ours start with `../teamos/`                                                   |
+| `apps/web/teamos/app/layout.tsx`                | The layout of every TeamOS page: Plane's `AppHeader` with our header, and Plane's `ContentWrapper` around the page. Its `ErrorBoundary` shows the error view                                              |
+| `apps/web/teamos/app/header.tsx`                | The header: a breadcrumb "TeamOS" with Plane's building icon, built as Plane builds its workspace page headers, and the page's name after it on a page under the home (`PAGES`: "Org structure")          |
+| `apps/web/teamos/app/page.tsx`                  | `/:workspaceSlug/teamos`, the TeamOS home of a workspace: it says that the company pages appear there as they are added, and shows "Your access in this workspace"                                        |
+| `apps/web/teamos/app/people/page.tsx`           | `/:workspaceSlug/teamos/people`, People ([below](#people))                                                                                                                                                |
+| `apps/web/teamos/app/people/profile.tsx`        | `/:workspaceSlug/teamos/people/:personId`, a person's profile                                                                                                                                             |
+| `apps/web/teamos/components/people/`            | `person-avatar.tsx` (`PersonAvatar`, the picture or initials; `PersonLine`; `StatusBadge`) and `person-dialog.tsx` (`PersonDialog`: add or change someone, with the review step)                          |
+| `apps/web/teamos/app/structure/page.tsx`        | `/:workspaceSlug/teamos/structure`, Org structure ([below](#org-structure))                                                                                                                               |
+| `apps/web/teamos/components/structure/`         | Its tabs (`levels.tsx`, `departments.tsx`, `roles.tsx`, `permissions.tsx`) and what they share (`common.tsx`: the dialog, the name dialog, the table, `useStructureChange`, the labels)                   |
+| `apps/web/teamos/components/page-error.tsx`     | The error view, and `reasonOf(error)`, which turns an error into words                                                                                                                                    |
+| `apps/web/teamos/components/sidebar-items.tsx`  | `TEAMOS_SIDEBAR_ITEMS`, the TeamOS pages in Plane's sidebar, and `TeamosSidebarItems`, which draws them                                                                                                   |
+| `apps/web/teamos/components/my-access.tsx`      | `MyAccess`: what the signed-in person may do in the workspace, from `GET …/me/`                                                                                                                           |
+| `apps/web/teamos/types.ts`                      | The shapes of our API's answers (`TTeamosAccess`, …) and of its refusals (`TTeamosErrorBody`)                                                                                                             |
+| `apps/web/teamos/services/api.service.ts`       | `TeamosAPIService`, the base of our services, and `TeamosApiError`                                                                                                                                        |
+| `apps/web/teamos/services/access.service.ts`    | `TeamosAccessService.getMyAccess(workspaceSlug)`                                                                                                                                                          |
+| `apps/web/teamos/services/people.service.ts`    | `TeamosPeopleService`: `getPeople`, `getProfile`, `review`, `addPerson`, `changePerson`                                                                                                                   |
+| `apps/web/teamos/services/structure.service.ts` | `TeamosStructureService`: `getStructure(workspaceSlug)` and `change(workspaceSlug, method, path, data)`                                                                                                   |
+| `apps/web/teamos/store/access.store.ts`         | `TeamosAccessStore`: each workspace's access, or why it could not be read, and `can(workspaceSlug, permission)`                                                                                           |
+| `apps/web/teamos/store/people.store.ts`         | `TeamosPeopleStore`: each workspace's people and each person's profile, or why they could not be read; `review()`, and `save()`, which keeps the profile the server answers with and reads the list again |
+| `apps/web/teamos/store/structure.store.ts`      | `TeamosStructureStore`: each workspace's structure, or why it could not be read, and `change()`, which keeps the structure the server answers with                                                        |
+| `apps/web/teamos/store/root.store.ts`           | `TeamosRootStore`, our stores, held in Plane's root store                                                                                                                                                 |
+| `apps/web/teamos/hooks/use-teamos.ts`           | `useTeamosAccess()`, `useTeamosStructure()` and `useTeamosPeople()`, our stores' hooks, read from Plane's store context                                                                                   |
 
 Our code imports Plane's with Plane's own alias, `@/` for `apps/web/`, so ours is `@/teamos/…`. Components come from Plane's packages (`@plane/blocks`, `@makeplane/propel`), so the pages look like Plane in light and dark.
 
@@ -55,10 +62,20 @@ Our code imports Plane's with Plane's own alias, `@/` for `apps/web/`, so ours i
 
 The TeamOS pages are items of Plane's own sidebar menu, after Plane's items at its top (Home, then whichever of Your work, Stickies and Drafts the person chose to show), above Plane's "Workspace" group, so Plane's pages and ours are one menu.
 
-- **The items** are `TEAMOS_SIDEBAR_ITEMS` in `teamos/components/sidebar-items.tsx`, in the order they show. Each has a label, the page's address inside the workspace (`/teamos/`, written as Plane writes its own), Plane's workspace roles that see it, an icon from Plane's icon set, and whether it is the current page only on its own address (`exact`) or also on the pages under it. Today there are two, for every role: "TeamOS" (the home, current only on its own address) and "Org structure" (`/teamos/structure/`, with Plane's hierarchy icon).
+- **The items** are `TEAMOS_SIDEBAR_ITEMS` in `teamos/components/sidebar-items.tsx`, in the order they show. Each has a label, the page's address inside the workspace (`/teamos/`, written as Plane writes its own), Plane's workspace roles that see it, an icon from Plane's icon set, and whether it is the current page only on its own address (`exact`) or also on the pages under it. Today there are three, for every role: "TeamOS" (the home, current only on its own address), "People" (`/teamos/people/`, with Plane's members icon, also current on a profile) and "Org structure" (`/teamos/structure/`, with Plane's hierarchy icon).
 - **They look and act like Plane's.** `TeamosSidebarItems` draws them with the list components Plane's own items use (`ListItem`, `ListItemLink`), marks the current page (`aria-current="page"`), and on a click closes the sidebar on a narrow screen and the "More" panel, as Plane's `SidebarItemBase` does. It does not use `SidebarItemBase` itself, which takes its labels from Plane's translations and its icons from a fixed list of Plane's keys.
 - **The roles only hide the item.** Whether a person may use a page is decided by the page and our API ([backend.md](backend.md#permissions)), never by the sidebar.
 - **They are always shown.** Plane lets each person hide or pin some of its items (its navigation preferences, and "More"); ours are not in those preferences yet.
+
+## People
+
+`/:workspaceSlug/teamos/people` lists everyone in the company's org chart, from `GET …/people/` ([backend.md](backend.md#people)): their picture and name (a link to their profile), role, department, manager (a link) and start date, with "Find a person" to narrow it by name, role or department. Someone due to start shows "Starts" and the day; only whoever may edit the chart sees them.
+
+- **Add a person** (only for whoever may edit the org chart) opens `PersonDialog`: "Member of the workspace" (the members not in the chart yet; with none, it says to invite someone in Plane's workspace settings first), "Name in the chart" (their name in Plane, to change if need be), "Role", "Reports to" ("As the role map: …", or a role on a higher level for an exception) and "Start date".
+- **The review step.** "Review" asks the server (`?review=1`) and shows where they land: role, level, department path, the role they report to, their manager, when they join, and the server's notes. "Back" returns to the form; "Add the person" saves and opens their profile. A refusal shows the server's reason in the dialog.
+- **A profile** (`/:workspaceSlug/teamos/people/:personId`) shows the picture, name and role, and "In the chart": role, level, department path, reports to, manager (a link), start date, the email (for an editor, and on one's own profile) and the Plane account. Under it, "Reports to them" and "Also in" their department. "Change" (for an editor) opens the same dialog and review; a rename alone says "Their place in the chart stays as it is."
+- **The picture** is Plane's own avatar component with the person's Plane profile picture (`getFileURL`), or their initials.
+- **The header** reads TeamOS › People › the person's name on a profile.
 
 ## Org structure
 
@@ -84,6 +101,8 @@ Our pages reach `/api/teamos/` ([backend.md](backend.md)) the way Plane's pages 
 The first store is the person's access: `useTeamosAccess()` reads `GET /api/teamos/workspaces/<slug>/me/` into `TeamosAccessStore`, by workspace. `can(workspaceSlug, "can_edit_chart")` (or any other permission) is false until the access is read, so a page offers a button only once our API says the person may use it; the API checks again on every request. If the access cannot be read, `getError(workspaceSlug)` says why.
 
 The second is the structure: `useTeamosStructure()` reads `GET …/structure/` into `TeamosStructureStore`. Its `change()` sends a change and keeps the structure the server answers with; a refusal is thrown as a `TeamosApiError` for the page to show, and the structure stays as it was.
+
+The third is the people: `useTeamosPeople()` reads `GET …/people/` and each profile into `TeamosPeopleStore`; `review()` asks for the review step, and `save()` adds or changes someone, keeps the profile the server answers with and reads the list again.
 
 The TeamOS home shows it under "Your access in this workspace": the Plane role; the person's name, role and department in the org chart, or "Not in this workspace's org chart"; each permission with a tick or a cross and where it comes from ("from your role", "from your level", "from your place in the chart", "as a workspace admin", "as someone not in the org chart"); whose work they see; and whom they may assign work to. If it cannot be read, it says "Your access could not be read:" and the reason.
 
