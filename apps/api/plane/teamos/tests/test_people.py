@@ -8,10 +8,13 @@ import datetime
 import uuid
 
 import pytest
+from django.utils import timezone
 
 from plane.db.models import User
+from plane.teamos import jobs
 from plane.teamos.models import Audit, Person, PersonHistory, Role
-from plane.teamos.people import name_of
+from plane.teamos.people import apply_planned_moves, name_of
+from plane.teamos.permissions import workspace_today
 from plane.teamos.rolemap import RuleError
 
 from .harbour import client_for, user
@@ -240,3 +243,204 @@ class TestChanging:
         assert self.change(company, "Hugo", full_name="  ").json()["error"] == "Type a name for the person."
         assert Person.objects.get(full_name="Hugo").role_id == company["handler_role"].id
         assert not Audit.objects.exists()
+
+
+# ---- planned moves, end dates and history ------------------------------------------------------
+def today_of(company):
+    return workspace_today(company["ws"])
+
+
+def days(company, n):
+    return (today_of(company) + datetime.timedelta(days=n)).isoformat()
+
+
+@pytest.mark.django_db
+class TestPlannedMoves:
+    change = TestChanging.change
+
+    def profile(self, company, name, who="hr"):
+        target = Person.objects.get(full_name=name)
+        return client_for(company[who]).get(f"{URL}{target.id}/").json()
+
+    def test_a_move_on_a_later_day_is_planned(self, company):
+        later = days(company, 10)
+        officer = str(company["officer"].id)
+        review = self.change(company, "Hugo", review=True, role_id=officer, effective_date=later).json()["review"]
+        assert review["moving"] is True and review["applies_now"] is False and review["effective_date"] == later
+
+        body = self.change(company, "Hugo", role_id=officer, effective_date=later).json()
+        assert body["person"]["role"]["name"] == "Handler"
+        assert body["planned_move"]["role_name"] == "HR Officer" and body["planned_move"]["effective_date"] == later
+        assert body["history"][0]["state"] == "planned" and body["history"][0]["change"] == "Role change"
+        assert Audit.objects.get(action="person_changed").summary == (
+            f'Hugo: role change to "HR Officer" in "People" planned for {later}'
+        )
+        listing = client_for(company["hr"]).get(URL).json()
+        assert [(m["full_name"], m["effective_date"]) for m in listing["planned_moves"]] == [("Hugo", later)]
+
+    def test_a_second_plan_replaces_the_first(self, company):
+        self.change(company, "Hugo", role_id=str(company["officer"].id), effective_date=days(company, 10))
+        self.change(company, "Hugo", role_id=str(company["officer"].id), effective_date=days(company, 20))
+        assert PersonHistory.objects.filter(kind="move", cancelled_at__isnull=False).count() == 1
+        assert (
+            Audit.objects.filter(action="person_changed")
+            .latest("created_at")
+            .summary.endswith("; the earlier planned change is cancelled")
+        )
+
+    def test_cancel_a_planned_move(self, company):
+        later = days(company, 10)
+        self.change(company, "Hugo", role_id=str(company["officer"].id), effective_date=later)
+        hugo = Person.objects.get(full_name="Hugo")
+        answer = client_for(company["hr"]).delete(f"{URL}{hugo.id}/planned-move/")
+        assert answer.status_code == 200 and answer.json()["planned_move"] is None
+        assert answer.json()["history"][0]["state"] == "cancelled"
+        assert Audit.objects.get(action="move_cancelled").summary == (
+            f'Cancelled the planned role change of Hugo to "HR Officer" on {later}'
+        )
+        again = client_for(company["hr"]).delete(f"{URL}{hugo.id}/planned-move/")
+        assert again.status_code == 404 and again.json()["error"] == "Hugo has no planned role change to cancel."
+        refused = client_for(company["handler"]).delete(f"{URL}{hugo.id}/planned-move/")
+        assert refused.status_code == 403
+
+    def plan(self, company, role, effective):
+        hugo = Person.objects.get(full_name="Hugo")
+        return PersonHistory.objects.create(
+            workspace=company["ws"],
+            person=hugo,
+            kind="move",
+            role=role,
+            role_name=role.name,
+            department_name=role.department.name,
+            effective_date=effective,
+            changed_by=company["hr"],
+        )
+
+    def test_the_job_makes_a_move_on_its_day(self, company):
+        planned = self.plan(company, company["officer"], today_of(company))
+        assert jobs.run_for(company["ws"], ["apply planned moves"]) == {"apply planned moves": 1}
+        assert Person.objects.get(full_name="Hugo").role_id == company["officer"].id
+        planned.refresh_from_db()
+        assert planned.applied_at is not None
+        audit = Audit.objects.get(action="move_applied")
+        assert audit.summary == 'Planned role change of Hugo took effect: "HR Officer" in "People"'
+        assert audit.actor_name == "System" and audit.actor_user is None
+        # Once made, it is not made again.
+        assert apply_planned_moves(company["ws"], today_of(company)) == 0
+
+    def test_the_job_leaves_a_move_for_later_alone(self, company):
+        self.plan(company, company["officer"], today_of(company) + datetime.timedelta(days=1))
+        assert apply_planned_moves(company["ws"], today_of(company)) == 0
+        assert Person.objects.get(full_name="Hugo").role_id == company["handler_role"].id
+
+    def test_the_job_cancels_a_move_to_a_retired_role(self, company):
+        planned = self.plan(company, company["officer"], today_of(company))
+        Role.objects.filter(id=company["officer"].id).update(retired_at=timezone.now())
+        assert apply_planned_moves(company["ws"], today_of(company)) == 0
+        planned.refresh_from_db()
+        assert planned.cancelled_at is not None
+        assert Audit.objects.get(action="move_cancelled").summary == (
+            'Cancelled the planned role change of Hugo: the role "HR Officer" has been retired'
+        )
+
+
+@pytest.mark.django_db
+class TestEndDates:
+    change = TestChanging.change
+    profile = TestPlannedMoves.profile
+
+    def test_someone_leaves_and_comes_back(self, company):
+        hugo = Person.objects.get(full_name="Hugo")
+        Role.objects.filter(id=company["officer"].id).update(acting_person=hugo)
+        today = days(company, 0)
+        review = self.change(company, "Hugo", review=True, end_date=today).json()["review"]
+        assert review["end_date"] == today and review["moving"] is False
+        body = self.change(company, "Hugo", end_date=today).json()
+        assert body["person"]["status"] == "left" and body["person"]["end_date"] == today
+        assert body["history"][0]["change"] == "Leaves" and body["history"][0]["effective_date"] == today
+        assert Audit.objects.get(action="person_changed").summary == f"Hugo: end date set to {today}"
+        assert Role.objects.get(id=company["officer"].id).acting_person is None
+        # Out of the chart: gone for a reader, shown to an editor.
+        assert "Hugo" not in names(client_for(company["head"]).get(URL).json()["people"])
+        assert "Hugo" in names(client_for(company["hr"]).get(URL).json()["people"])
+
+        back = self.change(company, "Hugo", end_date=None).json()
+        assert back["person"]["status"] == "active" and back["history"][0]["change"] == "Returned"
+        assert Audit.objects.filter(action="person_changed").latest("created_at").summary == "Hugo: end date cleared"
+
+    def test_a_leaving_date_later_on(self, company):
+        later = days(company, 30)
+        body = self.change(company, "Hugo", end_date=later).json()
+        assert body["person"]["status"] == "active" and body["person"]["end_date"] == later
+
+    def test_an_end_date_before_the_start(self, company):
+        answer = self.change(company, "Hugo", end_date="2019-12-31")
+        assert answer.status_code == 400
+        assert answer.json()["fields"] == {"end_date": "The end date cannot be before the start date."}
+
+    def test_leaving_cancels_a_move_planned_after_it(self, company):
+        self.change(company, "Hugo", role_id=str(company["officer"].id), effective_date=days(company, 20))
+        self.change(company, "Hugo", end_date=days(company, 10))
+        assert not PersonHistory.objects.filter(kind="move", cancelled_at__isnull=True).exists()
+        assert (
+            Audit.objects.filter(action="person_changed")
+            .latest("created_at")
+            .summary.endswith("; the planned role change after it is cancelled")
+        )
+
+    def test_a_retired_role_needs_a_new_one_to_come_back(self, company):
+        self.change(company, "Hugo", end_date=days(company, 0))
+        Role.objects.filter(id=company["handler_role"].id).update(retired_at=timezone.now())
+        refused = self.change(company, "Hugo", end_date=None)
+        assert refused.status_code == 400
+        assert refused.json()["error"] == (
+            "Hugo's role has been retired since they left: give them a role to bring them back."
+        )
+        renamed = self.change(company, "Hugo", review=True, full_name="Hugo H").json()["review"]
+        assert renamed["role"] is None and renamed["notes"][0].startswith("Their role has been retired")
+        back = self.change(company, "Hugo", end_date=None, role_id=str(company["officer"].id)).json()
+        assert back["person"]["status"] == "active" and back["person"]["role"]["name"] == "HR Officer"
+
+
+@pytest.mark.django_db
+class TestHistory:
+    profile = TestPlannedMoves.profile
+
+    def test_who_sees_a_history(self, company):
+        # Lena is above Hugo: he does not see her history, nor a move planned for her.
+        lena = self.profile(company, "Lena", who="handler")
+        assert lena["history"] is None and lena["planned_move"] is None
+        later = (workspace_today(company["ws"]) + datetime.timedelta(days=5)).isoformat()
+        TestChanging.change(None, company, "Hugo", role_id=str(company["officer"].id), effective_date=later)
+        # He sees his own, Lena sees the history of whoever is below her, and HR sees everyone's.
+        own = self.profile(company, "Hugo", who="handler")
+        assert own["history"][0]["changed_by"] == "Hr" and own["planned_move"]["effective_date"] == later
+        assert self.profile(company, "Hugo", who="head")["history"] is not None
+        assert self.profile(company, "Hugo", who="hr")["planned_move"] is not None
+
+
+@pytest.mark.django_db
+class TestLeavingDates:
+    change = TestChanging.change
+    profile = TestPlannedMoves.profile
+
+    def kinds(self, company):
+        return [(h["change"], h["state"]) for h in self.profile(company, "Hugo")["history"]]
+
+    def test_a_leaving_date_to_come_is_planned_and_withdrawn_when_cleared(self, company):
+        self.change(company, "Hugo", end_date=days(company, 30))
+        assert self.kinds(company) == [("Leaves", "planned")]
+        self.change(company, "Hugo", end_date=None)
+        # They never left: no "Returned", and the leaving date is withdrawn.
+        assert self.kinds(company) == [("Leaves", "cancelled")]
+
+    def test_a_new_leaving_date_replaces_the_one_to_come(self, company):
+        self.change(company, "Hugo", end_date=days(company, 30))
+        self.change(company, "Hugo", end_date=days(company, 40))
+        assert self.kinds(company) == [("Leaves", "planned"), ("Leaves", "cancelled")]
+
+    def test_someone_who_left_comes_back_until_a_later_day(self, company):
+        self.change(company, "Hugo", end_date=days(company, 0))
+        self.change(company, "Hugo", end_date=days(company, 30))
+        assert self.kinds(company) == [("Leaves", "planned"), ("Returned", "done"), ("Leaves", "done")]
+        assert self.profile(company, "Hugo")["person"]["status"] == "active"

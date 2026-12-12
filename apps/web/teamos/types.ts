@@ -186,6 +186,8 @@ export type TTeamosPeople = {
   people: TTeamosPerson[];
   roles?: TTeamosPeopleRole[];
   can_be_added?: TTeamosCandidate[];
+  /** For an editor: the role changes waiting for their day. */
+  planned_moves?: (TTeamosPlannedMove & { full_name: string })[];
 };
 
 /** GET …/people/<id>/: a profile. */
@@ -195,12 +197,39 @@ export type TTeamosProfile = {
   department_path: string[];
   reports: TTeamosPersonCard[];
   team: TTeamosPersonCard[];
+  /** For the person, whoever is above them, and editors; otherwise null. Newest first. */
+  history: TTeamosHistoryEntry[] | null;
+  planned_move: TTeamosPlannedMove | null;
+};
+
+/** A role change waiting for its day; the scheduled job makes it then. */
+export type TTeamosPlannedMove = {
+  id: string;
+  person_id: string;
+  role_name: string | null;
+  department_name: string | null;
+  effective_date: string;
+};
+
+/** A line of a person's history. */
+export type TTeamosHistoryEntry = {
+  id: string;
+  kind: "join" | "move" | "leave" | "return";
+  /** "Joined", "Role change", "Leaves", "Returned" */
+  change: string;
+  role_name: string | null;
+  department_name: string | null;
+  effective_date: string;
+  state: "done" | "planned" | "cancelled";
+  /** Who made the change, or "System". */
+  changed_by: string;
 };
 
 /** The review step: where a person lands and who their manager will be, before anything is saved. */
 export type TTeamosPersonReview = {
-  role: TTeamosNamed;
-  level: TTeamosNamed;
+  /** null for someone whose role has been retired since they left. */
+  role: TTeamosNamed | null;
+  level: TTeamosNamed | null;
   department: (TTeamosNamed & { path: string[] }) | null;
   reports_to_role: TTeamosNamed | null;
   default_reports_to_role_id: string | null;
@@ -210,6 +239,11 @@ export type TTeamosPersonReview = {
   starts_on?: string | null;
   /** Changing: whether their role or reporting role changes. */
   moving?: boolean;
+  /** Changing: the day a move takes effect, and whether that is today (or earlier). */
+  effective_date?: string;
+  applies_now?: boolean;
+  /** Changing: their end date as it would be. */
+  end_date?: string | null;
 };
 
 /** Every refusal of our API has this shape (apps/api/plane/teamos/errors.py). */

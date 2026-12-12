@@ -26,6 +26,9 @@ const roles = (scenario: Scenario) => scenario.company.roles as CompanyRole[];
 /** Who holds a role in the company setup. */
 const holder = (scenario: Scenario, role: string | undefined) => scenario.people.find((p) => role && p.role === role);
 
+/** A day so many days from now, as a date field takes it. */
+const inDays = (n: number) => new Date(Date.now() + n * 24 * 3600 * 1000).toISOString().slice(0, 10);
+
 /** Opens People from Plane's sidebar. */
 async function openPeople(page: Page, scenario: Scenario) {
   await page.goto(`/${scenario.slug}/teamos/`);
@@ -90,7 +93,7 @@ test("People, added and changed by an editor", async ({ scenario, signedIn }) =>
   const role = roles(scenario).findLast((r) => holder(scenario, r.reports_to));
   if (!role) throw new Error(`${scenario.company.id} has no role whose manager is in the chart.`);
   const manager = holder(scenario, role.reports_to)!;
-  const later = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  const later = inDays(30);
   const page = await signedIn(editor.key);
 
   const list = await openPeople(page, scenario);
@@ -129,4 +132,70 @@ test("People, added and changed by an editor", async ({ scenario, signedIn }) =>
   await page.getByRole("link", { name: "People", exact: true }).first().click();
   const row = list.getByRole("row", { name: new RegExp(`${fullName(newcomer)} Jr`) });
   await expect(row).toContainText("Starts ");
+});
+
+/**
+ * Someone who may edit the chart plans a role change for a person in it and gives them a leaving date,
+ * cancels the planned change from the list, and withdraws the leaving date by emptying it. Everything is
+ * dated later, so the chart of today stays as the company setup says.
+ */
+test("People, a planned change and an end date, by an editor", async ({ scenario, signedIn }) => {
+  const editor =
+    scenario.people.find((p) => mayEdit(p) && p.plane_role !== "admin") ?? scenario.people.find((p) => mayEdit(p));
+  if (!editor) throw new Error(`${scenario.company.id} has nobody who may edit the org chart.`);
+  const person = scenario.people.find((p) => p.role && p.key !== editor.key);
+  const target = roles(scenario).find((r) => r.name !== person?.role);
+  if (!person || !target) throw new Error(`${scenario.company.id} has nobody else in the chart to move.`);
+  const page = await signedIn(editor.key);
+
+  const list = await openPeople(page, scenario);
+  await list
+    .getByRole("link", { name: fullName(person), exact: true })
+    .first()
+    .click();
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toContainText(fullName(person));
+
+  // A role change on a later day is kept as a planned change.
+  await page.getByRole("button", { name: `Change ${fullName(person)}` }).click();
+  let change = page.getByRole("dialog", { name: `Change ${fullName(person)}` });
+  await change.getByRole("combobox", { name: "Role" }).click();
+  await page.getByRole("option", { name: `${target.name} · ${target.department}`, exact: true }).click();
+  await change.getByLabel("Effective date").fill(inDays(15));
+  await change.getByLabel("Leaves on").fill(inDays(60));
+  await change.getByRole("button", { name: "Review" }).click();
+  const review = page.getByRole("dialog", { name: `Review: ${fullName(person)}` });
+  await expect(fact(page, "Takes effect", review)).toContainText("as a planned change");
+  await expect(fact(page, "Leaves on", review)).not.toHaveText("No end date: they stay in the chart");
+  await review.getByRole("button", { name: "Save the change" }).click();
+  await expect(review).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Planned: moves to" })).toContainText(target.name);
+  await expect(fact(page, "Role")).toHaveText(person.role!);
+  await expect(heading).toContainText("Leaves ");
+  const history = page.getByRole("region", { name: "History" });
+  await expect(history.locator("tbody tr").first()).toContainText("Leaves");
+  await expect(history).toContainText("Role change (planned)");
+
+  // The list shows it under "Planned changes", where it is cancelled.
+  await page.getByRole("link", { name: "People", exact: true }).first().click();
+  const planned = page.getByRole("region", { name: "Planned changes" });
+  await planned.getByRole("button", { name: `Cancel the planned role change of ${fullName(person)}` }).click();
+  await expect(planned).toContainText("No role changes are waiting for their day.");
+
+  // Emptying the date withdraws it: they never left.
+  await list
+    .getByRole("link", { name: fullName(person), exact: true })
+    .first()
+    .click();
+  await expect(history).toContainText("Role change (cancelled)");
+  await page.getByRole("button", { name: `Change ${fullName(person)}` }).click();
+  change = page.getByRole("dialog", { name: `Change ${fullName(person)}` });
+  await change.getByLabel("Leaves on").fill("");
+  await change.getByRole("button", { name: "Review" }).click();
+  await expect(fact(page, "Leaves on", review)).toHaveText("No end date: they stay in the chart");
+  await review.getByRole("button", { name: "Save the change" }).click();
+  await expect(review).toHaveCount(0);
+  await expect(heading).not.toContainText("Leaves ");
+  await expect(history).toContainText("Leaves (cancelled)");
+  await expect(history).not.toContainText("Returned");
 });

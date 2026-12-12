@@ -28,6 +28,8 @@ export interface ITeamosPeopleStore {
    * the list again. A refusal is thrown as a TeamosApiError with the reason; nothing changes.
    */
   save: (workspaceSlug: string, personId: string | null, data: object) => Promise<TTeamosProfile>;
+  /** Cancels someone's planned role change; as save(). */
+  cancelPlannedMove: (workspaceSlug: string, personId: string) => Promise<TTeamosProfile>;
 }
 
 export class TeamosPeopleStore implements ITeamosPeopleStore {
@@ -44,6 +46,7 @@ export class TeamosPeopleStore implements ITeamosPeopleStore {
       fetchPeople: action,
       fetchProfile: action,
       save: action,
+      cancelPlannedMove: action,
     });
   }
 
@@ -91,10 +94,18 @@ export class TeamosPeopleStore implements ITeamosPeopleStore {
   review = async (workspaceSlug: string, personId: string | null, data: object) =>
     this.service.review(workspaceSlug, personId, data);
 
-  save = async (workspaceSlug: string, personId: string | null, data: object) => {
-    const profile = personId
-      ? await this.service.changePerson(workspaceSlug, personId, data)
-      : await this.service.addPerson(workspaceSlug, data);
+  save = async (workspaceSlug: string, personId: string | null, data: object) =>
+    this.keepSaved(
+      workspaceSlug,
+      personId
+        ? await this.service.changePerson(workspaceSlug, personId, data)
+        : await this.service.addPerson(workspaceSlug, data)
+    );
+
+  cancelPlannedMove = async (workspaceSlug: string, personId: string) =>
+    this.keepSaved(workspaceSlug, await this.service.cancelPlannedMove(workspaceSlug, personId));
+
+  private keepSaved = async (workspaceSlug: string, profile: TTeamosProfile) => {
     runInAction(() => {
       this.profileMap[profile.person.id] = profile;
     });
