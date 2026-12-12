@@ -9,6 +9,7 @@ from .people import Chart, PeopleList, PersonDetail, PlannedMove
 from .intake_templates import IntakeTemplateDetail, IntakeTemplateList
 from .task_types import TaskTypeDetail, TaskTypeList
 from .tasks_project import TasksProjectEndpoint
+from .tickets import BulkReassign, FilterDetail, FilterList, SearchEndpoint
 from .work_tasks import IntakeSubmit, TaskList
 from .work_item_templates import TemplateDetail, TemplateList
 from .views import (
@@ -107,6 +108,11 @@ urlpatterns = [
     # The Tasks project, tasks and intakes (tasks_project.py, work_tasks.py)
     path("workspaces/<str:slug>/tasks/project/", TasksProjectEndpoint.as_view(), name="teamos-tasks-project"),
     path("workspaces/<str:slug>/tasks/", TaskList.as_view(), name="teamos-tasks"),
+    path("workspaces/<str:slug>/tasks/bulk-reassign/", BulkReassign.as_view(), name="teamos-bulk-reassign"),
+    # Ticket search and saved filters (tickets.py)
+    path("workspaces/<str:slug>/search/", SearchEndpoint.as_view(), name="teamos-search"),
+    path("workspaces/<str:slug>/filters/", FilterList.as_view(), name="teamos-filters"),
+    path("workspaces/<str:slug>/filters/<uuid:filter_id>/", FilterDetail.as_view(), name="teamos-filter"),
     path(
         "workspaces/<str:slug>/intake-templates/<uuid:template_id>/submit/",
         IntakeSubmit.as_view(),

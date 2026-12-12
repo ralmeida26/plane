@@ -7,59 +7,16 @@ import datetime
 
 import pytest
 
-from plane.db.models import Issue, Label, Project, ProjectMember, State
+from plane.db.models import Issue, Label, ProjectMember
 from plane.teamos.models import Audit, FieldValue, Setting, Task, TaskType
 from plane.teamos.system import USERNAME
 from plane.teamos.work_tasks import add_working_days, render_title
 
+from .conftest import make_project
 from .harbour import client_for
 
 BASE = "/api/teamos/workspaces/harbour/"
 SETUP, TASKS = f"{BASE}tasks/project/", f"{BASE}tasks/"
-
-
-def make_project(
-    company, name="Work", identifier="WRK", groups=("backlog", "unstarted", "started", "completed", "cancelled")
-):
-    project = Project.objects.create(
-        name=name, identifier=identifier, workspace=company["ws"], created_by=company["admin"]
-    )
-    names = {
-        "backlog": "Backlog",
-        "unstarted": "To do",
-        "started": "Doing",
-        "completed": "Done",
-        "cancelled": "Dropped",
-    }
-    for n, group in enumerate(groups):
-        State.objects.create(project=project, workspace=company["ws"], name=names[group], group=group, sequence=n + 1)
-    return project
-
-
-@pytest.fixture
-def tasks(company):
-    """Harbour with its Tasks project picked: Work (WRK), and two task types."""
-    project = make_project(company)
-    answer = client_for(company["admin"]).put(SETUP, {"project_id": str(project.id)}, format="json")
-    assert answer.status_code == 200, answer.json()
-    hr = client_for(company["hr"])
-    inspection = hr.post(
-        f"{BASE}task-types/",
-        {
-            "name": "Inspection",
-            "default_department_id": str(company["claims"].id),
-            "default_priority": "high",
-            "turnaround_days": 3,
-            "fields": [{"label": "Outcome", "type": "choice", "options": ["Pass", "Fail"]}, {"label": "Notes"}],
-        },
-        format="json",
-    ).json()
-    report = hr.post(
-        f"{BASE}task-types/",
-        {"name": "Report", "default_department_id": str(company["people_dept"].id)},
-        format="json",
-    ).json()
-    return {"project": project, "inspection": inspection, "report": report, **company}
 
 
 def made(answer):
