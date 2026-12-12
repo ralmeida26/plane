@@ -19,6 +19,8 @@ from plane.db.models import WorkspaceMemberInvite, Workspace
 from plane.api.serializers import WorkspaceInviteSerializer
 from plane.utils.permissions import WorkspaceOwnerPermission
 from plane.utils.openapi.parameters import WORKSPACE_SLUG_PARAMETER
+from plane.teamos import invitations as teamos_invitations  # TEAMOS: an address already in is named
+from plane.teamos import members as teamos_members  # TEAMOS: only the super user invites an admin
 
 
 class WorkspaceInvitationsViewset(BaseViewSet):
@@ -90,6 +92,12 @@ class WorkspaceInvitationsViewset(BaseViewSet):
         workspace = Workspace.objects.get(slug=slug)
         serializer = WorkspaceInviteSerializer(data=request.data, context={"slug": slug})
         serializer.is_valid(raise_exception=True)
+        # TEAMOS: begin (only the super user invites an admin; a member or an address invited is refused)
+        if refusal := teamos_members.refuse_admin_invite(request.user, [serializer.validated_data.get("role", 5)]):
+            return refusal
+        if refusal := teamos_invitations.refuse_taken(workspace, [{"email": serializer.validated_data["email"]}]):
+            return refusal
+        # TEAMOS: end
         serializer.save(workspace=workspace, created_by=request.user)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
@@ -120,6 +128,10 @@ class WorkspaceInvitationsViewset(BaseViewSet):
             workspace_member_invite, data=request.data, partial=True, context={"slug": slug}
         )
         serializer.is_valid(raise_exception=True)
+        if "role" in serializer.validated_data and (  # TEAMOS: only the super user makes an invitation admin
+            refusal := teamos_members.refuse_admin_invite(request.user, [serializer.validated_data["role"]])  # TEAMOS
+        ):  # TEAMOS
+            return refusal  # TEAMOS: 403, with the reason
         serializer.save()
         return Response(serializer.data, status=status.HTTP_200_OK)
 

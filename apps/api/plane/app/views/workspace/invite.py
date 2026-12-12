@@ -31,6 +31,7 @@ from plane.db.models import User, Workspace, WorkspaceMember, WorkspaceMemberInv
 from plane.utils.cache import invalidate_cache, invalidate_cache_directly
 from plane.utils.host import base_host
 from plane.teamos import invitations as teamos_invitations  # TEAMOS: invitations expire after 7 days
+from plane.teamos import members as teamos_members  # TEAMOS: only the super user invites an admin
 from .. import BaseViewSet
 
 
@@ -68,6 +69,15 @@ class WorkspaceInvitationsViewset(BaseViewSet):
 
         # Get the workspace object
         workspace = Workspace.objects.get(slug=slug)
+        # TEAMOS: begin (only the super user invites an admin; an address already in or invited is named, nothing sent)
+        if refusal := teamos_members.refuse_admin_invite(
+            request.user, [e.get("role", 5) for e in emails if isinstance(e, dict)]
+        ):
+            return refusal
+        if refusal := teamos_invitations.refuse_taken(workspace, emails):
+            return refusal
+        teamos_invitations.clear_expired(workspace, emails)
+        # TEAMOS: end
 
         # Check if user is already a member of workspace
         workspace_members = WorkspaceMember.objects.filter(
@@ -147,6 +157,9 @@ class WorkspaceInvitationsViewset(BaseViewSet):
                 {"error": "You cannot invite a user with higher role"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        role = serializer.validated_data["role"]  # TEAMOS: only the super user makes an invitation admin
+        if refusal := teamos_members.refuse_admin_invite(request.user, [role]):  # TEAMOS: super user
+            return refusal  # TEAMOS: 403, with the reason
 
         serializer.save()
         return Response(serializer.data, status=status.HTTP_200_OK)
