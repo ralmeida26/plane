@@ -7,6 +7,7 @@ from django.urls import path, re_path
 
 from .people import Chart, PeopleList, PersonDetail, PersonLine, PlannedMove
 from .designations import Designations, MemberDesignation
+from .work_item_templates import TemplateDetail, TemplateList
 from .views import (
     AuditEndpoint,
     InstanceAdminsEndpoint,
@@ -85,6 +86,17 @@ urlpatterns = [
     ),
     path("workspaces/<str:slug>/structure/roles/", RoleList.as_view(), name="teamos-roles"),
     path("workspaces/<str:slug>/structure/roles/<uuid:role_id>/", RoleDetail.as_view(), name="teamos-role"),
+    # Work item templates of a project (work_item_templates.py)
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/templates/",
+        TemplateList.as_view(),
+        name="teamos-templates",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/templates/<uuid:template_id>/",
+        TemplateDetail.as_view(),
+        name="teamos-template",
+    ),
     # People (people.py)
     path("workspaces/<str:slug>/chart/", Chart.as_view(), name="teamos-chart"),
     # Designations on the Members page (designations.py)

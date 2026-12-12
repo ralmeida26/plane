@@ -13,6 +13,7 @@ Marked lines in Plane's files:
 | `apps/web/components/workspace/sidebar/sidebar-menu-items.tsx`     | `import { TeamosSidebarItems } from "@/teamos/components/sidebar-items";`, and `<TeamosSidebarItems />` after Plane's own items at the top of the menu ([In Plane's sidebar](#in-planes-sidebar))                                                                                                                                                   |
 | `apps/web/store/root.store.ts`                                     | `import { TeamosRootStore } from "@/teamos/store/root.store";`, the field `teamos: TeamosRootStore;`, and `this.teamos = new TeamosRootStore();` in the constructor and in `resetOnSignOut()` ([Talking to our API](#talking-to-our-api))                                                                                                           |
 | `apps/web/components/workspace/settings/member-columns.tsx`        | A block importing `@/teamos/components/members/instance-admin`; in `NameColumn` `teamosLocked`, `<TeamosInstanceAdminBadge />` after the name (a block) and `!teamosLocked` before the menu (Remove, Leave); in `AccountTypeColumn` `teamosLocked` makes the role plain text, as Plane shows a member's own ([Members settings](#members-settings)) |
+| `apps/web/components/settings/project/sidebar/item-categories.tsx` | The import of `TeamosProjectSettingsItems` and `<TeamosProjectSettingsItems category={category} projectId={projectId} />` at the end of each category's list, which draws "Templates" in Work structure only ([Templates](#templates))                                                                                                              |
 | `apps/web/components/workspace/settings/invitations-list-item.tsx` | Blocks: the import of `@/teamos/components/invitations/invitations`; `<TeamosInvitationExpiry />` before the "Pending" badge; `teamosResendInviteItem()` first in the row's menu; and `const resendInvite = useTeamosResendInvite();` ([Members settings](#members-settings))                                                                       |
 
 ## Routes
@@ -29,6 +30,10 @@ Plane ships `extended.ts` as an empty list for routes added to its own. `app/rou
         :workspaceSlug/teamos/people        ../teamos/app/people/page.tsx
         :workspaceSlug/teamos/people/:personId   ../teamos/app/people/profile.tsx
         :workspaceSlug/teamos/structure     ../teamos/app/structure/page.tsx
+    ./(all)/[workspaceSlug]/(settings)/layout.tsx   Plane: the settings
+      ./(all)/[workspaceSlug]/(settings)/settings/projects/layout.tsx              Plane: project settings
+        ./(all)/[workspaceSlug]/(settings)/settings/projects/[projectId]/layout.tsx   Plane: one project's
+          :workspaceSlug/settings/projects/:projectId/templates   ../teamos/app/templates/page.tsx
 ```
 
 A TeamOS page therefore checks the sign-in and the workspace exactly as Plane's own workspace pages do (Stickies, Drafts, Notifications). If Plane renames or moves one of those three layout files, our pages stop being nested in it: the web app's type check and build still pass, so the end-to-end tests are what catch it.
@@ -100,6 +105,14 @@ An invitation is valid for 7 days ([backend.md](backend.md#invitations)):
 
 - **When it expires.** Before each pending invitation's "Pending" badge: "Expires in 6 days", "Expires in 5 hours" under a day, or "Expired" in red, from `GET …/invitations/`, read once for the page (`TEAMOS_INVITATIONS_<slug>`) and again when a row shows an invitation the list does not have yet. Its tooltip says when it was sent and until when it is valid, or that it can no longer be accepted, is removed shortly and that Resend invite sends a new one.
 - **Resend invite**, first in the row's menu (with Copy link and Remove): a new invitation to the same address, valid for 7 days again. A toast says "A new invitation was sent to nina@example.com, valid for 7 days. The link in the earlier email no longer works.", or "Invitation not sent again" with the server's reason. Then Plane's list and ours are read again, since the earlier invitation is gone.
+
+## Templates
+
+"Templates" in Plane's project settings, under Work structure after Labels (`/:workspaceSlug/settings/projects/:projectId/templates`), lists the project's work item templates ([backend.md](backend.md#work-item-templates)): each with its name, a "Default" badge, what it is for, its fields ("Workshop name (required)"), what it sets ("State Todo · Priority High · Labels Urgent · Assignee: the Handler") and when and by whom it was last changed. Every member of the project sees it; an admin of the project or of the workspace also has "Add a template", Edit and Remove.
+
+- **The editor** (one dialog, "New template" or `Edit "Workshop survey"`): Name, What it is for (shown in the create form), Default for this project; the fields the work item asks for, each a name, a type (Text, Number, Date, Choice), options for a choice ("Motor, Property"), Required, Up, Down and Remove, with "Add a field" and "Use a field of this workspace"; Title (a field in braces, such as `{Workshop name}`); Description; State and Priority ("Not set by the template" or one of the project's); Labels; Assignee: "Not set by the template", "These people" (the project's members who can be assigned) or "Whoever holds a role of the org chart" (it says who holds it today); and "An assignee is required". A refusal stays in the dialog with the server's reason. "Added "…"", "Saved "…"" and the removal's message come as toasts.
+- **The description** is typed as lines: one per paragraph, `- ` before a bullet and `# ` before a heading, saved as Plane's editor's HTML (`textToDescription()`), and read back the same way (`descriptionToText()`). Other formatting is not kept when a template is edited here.
+- **Not here yet.** Plane's rich text editor for the description; picking a template in Plane's create form comes with the next row.
 
 ## Talking to our API
 

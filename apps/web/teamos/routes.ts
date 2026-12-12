@@ -19,6 +19,9 @@ import type { RouteConfigEntry } from "@react-router/dev/routes";
 const PLANE_APP = "./(all)/layout.tsx";
 const PLANE_WORKSPACE = "./(all)/[workspaceSlug]/layout.tsx";
 const PLANE_WORKSPACE_PAGES = "./(all)/[workspaceSlug]/(projects)/layout.tsx";
+const PLANE_SETTINGS = "./(all)/[workspaceSlug]/(settings)/layout.tsx";
+const PLANE_PROJECT_SETTINGS = "./(all)/[workspaceSlug]/(settings)/settings/projects/layout.tsx";
+const PLANE_ONE_PROJECT_SETTINGS = "./(all)/[workspaceSlug]/(settings)/settings/projects/[projectId]/layout.tsx";
 const OURS = "../teamos/app";
 
 export const teamosRoutes: RouteConfigEntry[] = [
@@ -31,6 +34,14 @@ export const teamosRoutes: RouteConfigEntry[] = [
           route(":workspaceSlug/teamos/people", `${OURS}/people/page.tsx`),
           route(":workspaceSlug/teamos/people/:personId", `${OURS}/people/profile.tsx`),
           route(":workspaceSlug/teamos/structure", `${OURS}/structure/page.tsx`),
+        ]),
+      ]),
+      // In Plane's project settings, beside its own pages: the project's work item templates.
+      layout(PLANE_SETTINGS, [
+        layout(PLANE_PROJECT_SETTINGS, [
+          layout(PLANE_ONE_PROJECT_SETTINGS, [
+            route(":workspaceSlug/settings/projects/:projectId/templates", `${OURS}/templates/page.tsx`),
+          ]),
         ]),
       ]),
     ]),

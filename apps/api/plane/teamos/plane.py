@@ -17,6 +17,7 @@ from plane.db.models import (
     Label,
     Profile,
     Project,
+    ProjectMember,
     State,
     User,
     UserNotificationPreference,
@@ -28,6 +29,7 @@ from plane.db.models.session import SessionStore
 from plane.license.models import Instance, InstanceAdmin
 from plane.license.utils.instance_value import get_configuration_value
 from plane.utils.cache import invalidate_cache_directly
+from plane.utils.content_validator import validate_html_content
 from plane.utils.host import base_host
 from plane.utils.exception_logger import log_exception
 
@@ -42,6 +44,7 @@ __all__ = [
     "Label",
     "Profile",
     "Project",
+    "ProjectMember",
     "SessionStore",
     "State",
     "User",
@@ -53,6 +56,7 @@ __all__ = [
     "get_configuration_value",
     "invalidate_cache_directly",
     "log_exception",
+    "validate_html_content",
     "workspace_invitation",
 ]
 
