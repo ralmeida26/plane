@@ -1,0 +1,32 @@
+/**
+ * Copyright (c) 2026-present Axxion and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+import { layout, route } from "@react-router/dev/routes";
+import type { RouteConfigEntry } from "@react-router/dev/routes";
+
+/**
+ * The TeamOS pages, as routes of Plane's web app. app/routes/extended.ts, which Plane ships as an empty
+ * list, hands them to Plane's route config, so Plane's own app/routes/core.ts stays as Plane ships it.
+ *
+ * Plane merges a route of this list with one of its own that names the same file (mergeRoutes() in
+ * app/routes/helper.ts). So naming Plane's layouts below puts our pages inside them: the same sign-in
+ * check, the same workspace, the same sidebar, as Plane's own workspace pages.
+ *
+ * File names are read from Plane's app/ folder, as React Router reads every route file.
+ */
+const PLANE_APP = "./(all)/layout.tsx";
+const PLANE_WORKSPACE = "./(all)/[workspaceSlug]/layout.tsx";
+const PLANE_WORKSPACE_PAGES = "./(all)/[workspaceSlug]/(projects)/layout.tsx";
+const OURS = "../teamos/app";
+
+export const teamosRoutes: RouteConfigEntry[] = [
+  layout(PLANE_APP, [
+    layout(PLANE_WORKSPACE, [
+      layout(PLANE_WORKSPACE_PAGES, [
+        layout(`${OURS}/layout.tsx`, [route(":workspaceSlug/teamos", `${OURS}/page.tsx`)]),
+      ]),
+    ]),
+  ]),
+];
