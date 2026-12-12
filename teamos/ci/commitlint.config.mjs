@@ -1,7 +1,7 @@
 // Copyright (c) 2026-present Axxion and contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// commitlint rules for TeamOS commits and pull request titles: the types and scopes listed in
+// commitlint rules for TeamOS commit messages: the types and scopes listed in
 // teamos/CONTRIBUTING.md ("Commit messages"). Change both together. CI copies this file next to its
 // own install of commitlint (.github/workflows/teamos-ci.yml).
 

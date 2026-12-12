@@ -71,10 +71,10 @@ Plane's own files keep Plane's header (`COPYRIGHT.txt`). Plane's copyright check
 
 `.github/workflows/teamos-ci.yml` runs these on every pull request into `main`. Each one checks only our own commits: Plane's, brought in from the `upstream` branch, are left out (`teamos/ci/our-commits.sh`). So `upstream` must exist before the first Plane release is merged.
 
-| Check           | What fails it                                                                                     | Run it yourself                                                                                                     |
-| --------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Commit messages | A pull request title or a commit message that does not follow [Commit messages](#commit-messages) | `teamos/ci/check-commit-messages.sh main HEAD`, with `COMMITLINT_DIR` set up as the workflow's install step does it |
-| Secrets         | A secret (an API key, a token, a password, a private key) in the changes, found by gitleaks       | `teamos/ci/scan-secrets.sh main HEAD`, with gitleaks installed (`brew install gitleaks` on a Mac)                   |
+| Check           | What fails it                                                                               | Run it yourself                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Commit messages | A commit message that does not follow [Commit messages](#commit-messages)                   | `teamos/ci/check-commit-messages.sh main HEAD`, with `COMMITLINT_DIR` set up as the workflow's install step does it |
+| Secrets         | A secret (an API key, a token, a password, a private key) in the changes, found by gitleaks | `teamos/ci/scan-secrets.sh main HEAD`, with gitleaks installed (`brew install gitleaks` on a Mac)                   |
 
 gitleaks prints what it finds with the secret itself hidden. A secret that reached a commit is no longer secret, even after the commit is changed: replace it where it is used, then remove it from the branch.
 

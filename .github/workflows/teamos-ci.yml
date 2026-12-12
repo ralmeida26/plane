@@ -10,7 +10,6 @@ on:
       - opened
       - synchronize
       - reopened
-      - edited
       - ready_for_review
 
 permissions:
@@ -44,13 +43,7 @@ jobs:
           npm init -y > /dev/null
           npm install --no-audit --no-fund --save-exact @commitlint/cli@21.3.0 @commitlint/config-conventional@21.3.0
 
-      # Pull requests are squash-merged, so the title becomes the commit on main.
-      - name: Check the pull request title
-        working-directory: ${{ runner.temp }}/commitlint
-        env:
-          TITLE: ${{ github.event.pull_request.title }}
-        run: printf '%s\n' "$TITLE" | npx --no-install commitlint
-
+      # Pull requests are rebase-merged, so each commit lands on main as it is; the title does not.
       - name: Check our commit messages
         env:
           COMMITLINT_DIR: ${{ runner.temp }}/commitlint
