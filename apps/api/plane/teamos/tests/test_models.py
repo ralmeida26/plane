@@ -37,16 +37,6 @@ def refused(**kwargs):
 
 
 @pytest.fixture
-def workspace(db, create_user):
-    return Workspace.objects.create(name="Northwind", owner=create_user, slug="northwind")
-
-
-@pytest.fixture
-def project(workspace, create_user):
-    return Project.objects.create(name="Tasks", identifier="TSK", workspace=workspace, created_by=create_user)
-
-
-@pytest.fixture
 def chart(workspace):
     """A level, a department and two roles, the second reporting to the first."""
     top = Level.objects.create(workspace=workspace, name="Executive", rank=1)

@@ -8,22 +8,14 @@ from django.db.models.signals import post_migrate
 from plane.teamos import hooks, system
 from plane.teamos.plane import (
     ROLE,
-    Issue,
     IssueActivity,
-    Project,
     User,
     UserNotificationPreference,
-    Workspace,
     WorkspaceMember,
 )
 from plane.teamos.system import system_user
 
 from .test_hooks import plane_activity
-
-
-@pytest.fixture
-def workspace(db, create_user):
-    return Workspace.objects.create(name="Test Workspace", owner=create_user, slug="test-workspace")
 
 
 def preferences(user):
@@ -91,7 +83,6 @@ class TestSystemUser:
     def test_plane_sends_it_marked_as_a_bot(self, workspace, create_user, session_client):
         """Plane's members API lists it, so the web app can show its name on what it did; it is marked
         is_bot, which the web app's member store leaves out of every member list and picker."""
-        WorkspaceMember.objects.create(workspace=workspace, member=create_user, role=ROLE.ADMIN.value)
         system_user(workspace)
         response = session_client.get(f"/api/workspaces/{workspace.slug}/members/")
         assert response.status_code == 200
@@ -102,13 +93,6 @@ class TestSystemUser:
 
 @pytest.mark.django_db
 class TestTheHookLeavesItsOwnChangesAlone:
-    @pytest.fixture
-    def issue(self, workspace, create_user):
-        project = Project.objects.create(name="Tasks", identifier="TASK", workspace=workspace, created_by=create_user)
-        return Issue.objects.create(
-            name="Survey the roof", project=project, workspace=workspace, created_by=create_user, priority="none"
-        )
-
     def test_a_change_by_the_system_user_reaches_no_reaction(self, issue, workspace, create_user, monkeypatch):
         monkeypatch.setattr(hooks, "REACTIONS", {})
         seen = []

@@ -10,22 +10,9 @@ import time
 import pytest
 
 from plane.bgtasks.issue_activities_task import issue_activity
-from plane.db.models import Issue, IssueActivity, Project, Workspace
+from plane.db.models import IssueActivity
 from plane.teamos import hooks, tasks
 from plane.teamos.models import Level
-
-
-@pytest.fixture
-def workspace(db, create_user):
-    return Workspace.objects.create(name="Test Workspace", owner=create_user, slug="test-workspace")
-
-
-@pytest.fixture
-def issue(workspace, create_user):
-    project = Project.objects.create(name="Tasks", identifier="TASK", workspace=workspace, created_by=create_user)
-    return Issue.objects.create(
-        name="Survey the roof", project=project, workspace=workspace, created_by=create_user, priority="none"
-    )
 
 
 @pytest.fixture

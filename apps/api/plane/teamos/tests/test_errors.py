@@ -13,7 +13,6 @@ from django.db.models.deletion import RestrictedError
 from rest_framework import exceptions
 from rest_framework.test import APIClient
 
-from plane.db.models import Workspace
 from plane.teamos.errors import TeamosError, describe, rules
 from plane.teamos.models import Department, Field, Level, Role, TaskType, TaskTypeField
 
@@ -42,11 +41,6 @@ def refused(make):
         make()
     status_code, body, _ = describe(raised.value)
     return status_code, body
-
-
-@pytest.fixture
-def workspace(db, create_user):
-    return Workspace.objects.create(name="Harbour", owner=create_user, slug="harbour")
 
 
 @pytest.mark.django_db
