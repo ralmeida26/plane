@@ -33,6 +33,7 @@ from plane.db.models import (
     EstimatePoint,
 )
 from plane.settings.redis import redis_instance
+from plane.teamos.hooks import activity_saved  # TEAMOS: our reactions to work item changes
 from plane.utils.exception_logger import log_exception
 from plane.utils.issue_relation_mapper import get_inverse_relation
 from plane.utils.uuid import is_valid_uuid
@@ -1644,6 +1645,7 @@ def issue_activity(
                 current_instance=current_instance,
             )
 
+        activity_saved(type, issue_id, issue_activities_created)  # TEAMOS: queue our reactions; it never raises
         return
     except Exception as e:
         log_exception(e)

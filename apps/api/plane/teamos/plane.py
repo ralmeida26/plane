@@ -8,7 +8,17 @@ ours that uses it. Users are referred to with settings.AUTH_USER_MODEL, as Plane
 """
 
 from plane.app.permissions import ROLE
-from plane.db.models import Issue, Label, Project, State, Workspace, WorkspaceMember
+from plane.db.models import Issue, IssueActivity, Label, Project, State, Workspace, WorkspaceMember
 from plane.utils.exception_logger import log_exception
 
-__all__ = ["ROLE", "Issue", "Label", "Project", "State", "Workspace", "WorkspaceMember", "log_exception"]
+__all__ = [
+    "ROLE",
+    "Issue",
+    "IssueActivity",
+    "Label",
+    "Project",
+    "State",
+    "Workspace",
+    "WorkspaceMember",
+    "log_exception",
+]
