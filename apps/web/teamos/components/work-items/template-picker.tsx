@@ -14,7 +14,10 @@
  * holder of its role, for a role rule). The project's default template is picked when the form opens, and the
  * last pick again after "Create more"; that automatic pick leaves alone what the person already set. The fields'
  * values go with Plane's own create request as "teamos" ({template_id, values}), and the server stores them as
- * data (apps/api/plane/teamos/work_items.py) or refuses them with the reason, which Plane's form shows.
+ * data (apps/api/plane/teamos/work_items.py) or refuses them with the reason, which Plane's form shows. The
+ * template's rules (its required fields, its assignee rule) are said under the picker and checked by the server
+ * (apps/api/plane/teamos/create_rules.py). In a draft's form the picker is there too: "Add to project" sends the
+ * values; saving the draft does not keep them.
  */
 
 import { useEffect, useRef } from "react";
@@ -42,6 +45,24 @@ export function titleFor(template: TTeamosTemplate, values: Record<string, strin
     const value = field ? (values[field.key] ?? "").trim() : "";
     return value || whole;
   });
+}
+
+/** What the template requires of a new work item, in words; empty when it requires nothing. */
+export function rulesOf(template: TTeamosTemplate): string {
+  const said: string[] = [];
+  if (template.fields.some((f) => f.required)) said.push("Fields marked * are required.");
+  const roles = template.assignee_roles.map((role) => {
+    const names = role.holders.map((h) => h.name);
+    return names.length ? `the ${role.name} (${names.join(" or ")})` : `the ${role.name} (nobody holds it today)`;
+  });
+  if (roles.length)
+    said.push(
+      template.assignee_required
+        ? `It must be assigned to ${roles.join(" or ")}.`
+        : `Only ${roles.join(" or ")} may be assigned.`
+    );
+  else if (template.assignee_required) said.push("It must be assigned to somebody.");
+  return said.join(" ");
 }
 
 const emptyHtml = (html: string | undefined) => !html || html.replaceAll(/<[^>]*>/g, "").trim() === "";
@@ -108,6 +129,7 @@ export function TeamosTemplatePicker({
     }
   };
   const hasDefault = templates.some((t) => t.is_default);
+  const rules = template ? rulesOf(template) : "";
 
   return (
     <div className="mb-3 flex flex-col gap-3" data-teamos="template">
@@ -124,6 +146,7 @@ export function TeamosTemplatePicker({
           ]}
         />
       </div>
+      {rules && <p className="text-caption-md-regular text-tertiary">{rules}</p>}
       {template && template.fields.length > 0 && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {template.fields.map((field) => {

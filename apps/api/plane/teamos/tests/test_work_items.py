@@ -103,7 +103,7 @@ class TestCreating:
 
     def test_without_a_template_the_projects_default_applies(self, claims):
         template(claims, is_default=True)
-        answer = create(claims)
+        answer = create(claims, teamos={"values": {"workshop_name": "Harbour"}})
         assert answer.status_code == 201
         assert FieldValue.objects.filter(issue_id=answer.json()["id"]).count() == 4
 

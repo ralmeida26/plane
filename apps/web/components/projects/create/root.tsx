@@ -151,7 +151,7 @@ export const CreateProjectForm = observer(function CreateProjectForm(props: TCre
             setToast({
               type: "error",
               title: t("toast.error"),
-              message: t("something_went_wrong"),
+              message: errorData.error ?? t("something_went_wrong"), // TEAMOS: the server's reason
             });
           }
         } catch (error) {
