@@ -1,0 +1,6 @@
+# Plane's files that may change without a TEAMOS: marker, because they cannot hold a comment or are
+# rewritten by a tool. teamos/ci/check-markers.py skips them. One path per line, then # and the reason:
+#
+#   path/to/file.json  # why it changes, and why it cannot carry the marker
+#
+# Keep this list short: each entry is a change that a Plane merge can overwrite without anyone noticing.
