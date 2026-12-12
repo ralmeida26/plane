@@ -4,3 +4,4 @@
 #   path/to/file.json  # why it changes, and why it cannot carry the marker
 #
 # Keep this list short: each entry is a change that a Plane merge can overwrite without anyone noticing.
+apps/api/migrations_lockfile.txt  # Plane's makemigrations rewrites it whole, adding a teamos: line for our app's latest migration
