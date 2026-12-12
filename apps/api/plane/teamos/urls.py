@@ -8,6 +8,7 @@ from django.urls import path, re_path
 from .people import Chart, PeopleList, PersonDetail, PlannedMove
 from .views import (
     AuditEndpoint,
+    InstanceAdminsEndpoint,
     InvitationList,
     InvitationResend,
     MyAccessEndpoint,
@@ -35,7 +36,9 @@ urlpatterns = [
     path("instances/settings/", InstanceSettings.as_view(), name="teamos-instance-settings"),
     path("workspaces/<str:slug>/me/", MyAccessEndpoint.as_view(), name="teamos-me"),
     path("workspaces/<str:slug>/audit/", AuditEndpoint.as_view(), name="teamos-audit"),
-    # Plane's Members settings: when each invitation expires, and "Resend invite" (invitations.py).
+    # Plane's Members settings: whose place is locked (members.py), when each invitation expires and
+    # "Resend invite" (invitations.py).
+    path("workspaces/<str:slug>/instance-admins/", InstanceAdminsEndpoint.as_view(), name="teamos-instance-admins"),
     path("workspaces/<str:slug>/invitations/", InvitationList.as_view(), name="teamos-invitations"),
     path(
         "workspaces/<str:slug>/invitations/<uuid:invitation_id>/resend/",

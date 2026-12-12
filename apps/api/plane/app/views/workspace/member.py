@@ -24,6 +24,7 @@ from plane.app.serializers import (
 from plane.app.views.base import BaseAPIView
 from plane.db.models import Project, ProjectMember, WorkspaceMember, DraftIssue
 from plane.utils.cache import invalidate_cache
+from plane.teamos import members as teamos_members  # TEAMOS: the instance admin's place is protected
 
 from .. import BaseViewSet
 
@@ -98,6 +99,8 @@ class WorkSpaceMemberViewSet(BaseViewSet):
         workspace_member = WorkspaceMember.objects.select_related("member", "member__avatar_asset").get(
             pk=pk, workspace__slug=slug, member__is_bot=False, is_active=True
         )
+        if refusal := teamos_members.refuse_role_change(workspace_member):  # TEAMOS: instance admin's role locked
+            return refusal  # TEAMOS: 403, with the reason
         if request.user.id == workspace_member.member_id:
             return Response(
                 {"error": "You cannot update your own role"},
@@ -144,6 +147,8 @@ class WorkSpaceMemberViewSet(BaseViewSet):
         workspace_member = WorkspaceMember.objects.get(
             workspace__slug=slug, pk=pk, member__is_bot=False, is_active=True
         )
+        if refusal := teamos_members.refuse_removal(workspace_member):  # TEAMOS: the instance admin stays
+            return refusal  # TEAMOS: 403, with the reason
 
         # check requesting user role
         requesting_workspace_member = WorkspaceMember.objects.get(
@@ -190,6 +195,8 @@ class WorkSpaceMemberViewSet(BaseViewSet):
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def leave(self, request, slug):
         workspace_member = WorkspaceMember.objects.get(workspace__slug=slug, member=request.user, is_active=True)
+        if refusal := teamos_members.refuse_leaving(workspace_member):  # TEAMOS: the instance admin stays
+            return refusal  # TEAMOS: 403, with the reason
 
         # Check if the leaving user is the only admin of the workspace
         if (

@@ -25,6 +25,9 @@ import { getFileURL } from "@plane/utils";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
+// TEAMOS: begin (the instance admin's place is locked)
+import { TeamosInstanceAdminBadge, useTeamosLockedMember } from "@/teamos/components/members/instance-admin";
+// TEAMOS: end
 
 export interface RowData {
   member: IWorkspaceMember;
@@ -59,6 +62,7 @@ export function NameColumn(props: NameProps) {
   // derived values
   const { avatar_url, display_name, email, first_name, id, last_name } = rowData.member;
   const isSuspended = rowData.is_active === false;
+  const teamosLocked = useTeamosLockedMember(workspaceSlug, id); // TEAMOS: the instance admin's place is locked
 
   return (
     <div className="group relative">
@@ -76,9 +80,12 @@ export function NameColumn(props: NameProps) {
           <span className="truncate">
             {first_name} {last_name}
           </span>
+          {/* TEAMOS: begin (why the instance admin's row has no menu and a fixed role) */}
+          <TeamosInstanceAdminBadge workspaceSlug={workspaceSlug} userId={id} />
+          {/* TEAMOS: end */}
         </div>
 
-        {!isSuspended && (isAdmin || id === currentUser?.id) && (
+        {!isSuspended && !teamosLocked /* TEAMOS: no Remove or Leave */ && (isAdmin || id === currentUser?.id) && (
           <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100">
             <Menu>
               <MenuTrigger
@@ -121,7 +128,8 @@ export const AccountTypeColumn = observer(function AccountTypeColumn(props: Acco
   // derived values
   const isCurrentUser = currentUser?.id === rowData.member.id;
   const isAdminRole = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.WORKSPACE);
-  const isRoleNonEditable = isCurrentUser || !isAdminRole;
+  const teamosLocked = useTeamosLockedMember(workspaceSlug, rowData.member.id); // TEAMOS: the instance admin's role
+  const isRoleNonEditable = isCurrentUser || !isAdminRole || teamosLocked; // TEAMOS: is locked
   const isSuspended = rowData.is_active === false;
 
   return (

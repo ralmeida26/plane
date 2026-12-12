@@ -323,3 +323,6 @@ export type TTeamosResentInvitation = {
   valid_days: number;
   message: string;
 };
+
+/** GET …/instance-admins/: the members who are instance admins, whose place in the workspace is locked. */
+export type TTeamosInstanceAdmins = { user_ids: string[] };
