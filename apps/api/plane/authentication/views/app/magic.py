@@ -31,6 +31,7 @@ from plane.authentication.rate_limit import (
     throttle_auth_redirect,
 )
 from plane.utils.path_validator import get_safe_redirect_url
+from plane.teamos import signup as teamos_signup  # TEAMOS: sign-up by invitation only, sign-in by code
 
 
 class MagicGenerateEndpoint(APIView):
@@ -51,6 +52,8 @@ class MagicGenerateEndpoint(APIView):
         email = request.data.get("email", "").strip().lower()
         try:
             validate_email(email)
+            if refusal := teamos_signup.refusal(request, email):  # TEAMOS: no code mailed to who may not come in
+                return refusal  # TEAMOS: with the reason
             adapter = MagicCodeProvider(request=request, key=email)
             key, token = adapter.initiate()
             # If the smtp is configured send through here
