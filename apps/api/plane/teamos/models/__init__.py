@@ -1,0 +1,38 @@
+# Copyright (c) 2026-present Axxion and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""The TeamOS tables, all named teamos_* (teamos/docs/backend.md, "Tables")."""
+
+from .activity import Audit, Notification, NotificationPref, Setting
+from .fields import Field, FieldOption, FieldValue
+from .flow import EscalationStep, TaskSchedule, TaskTypeTransition
+from .org import Department, Level, ManagerSnapshot, Person, PersonHistory, Role
+from .tasks import IntakeTemplate, IntakeTemplateField, IntakeTemplateFirstType, Task, TaskType, TaskTypeField
+from .templates import WorkItemTemplate, WorkItemTemplateField
+
+__all__ = [
+    "Audit",
+    "Department",
+    "EscalationStep",
+    "Field",
+    "FieldOption",
+    "FieldValue",
+    "IntakeTemplate",
+    "IntakeTemplateField",
+    "IntakeTemplateFirstType",
+    "Level",
+    "ManagerSnapshot",
+    "Notification",
+    "NotificationPref",
+    "Person",
+    "PersonHistory",
+    "Role",
+    "Setting",
+    "Task",
+    "TaskSchedule",
+    "TaskType",
+    "TaskTypeField",
+    "TaskTypeTransition",
+    "WorkItemTemplate",
+    "WorkItemTemplateField",
+]

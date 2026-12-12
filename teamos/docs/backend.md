@@ -11,7 +11,68 @@ Two marked lines in Plane's files:
 | `apps/api/plane/settings/common.py` | `"plane.teamos"` in `INSTALLED_APPS` |
 | `apps/api/plane/urls.py` | `path("api/teamos/", include("plane.teamos.urls"))`, first in `urlpatterns` so none of Plane's `api/` routes can take our URLs |
 
-The app's label is `teamos`, so a model `Foo` gets the table `teamos_foo` beside Plane's tables. Our migrations live in `apps/api/plane/teamos/migrations/`, are made with Plane's `makemigrations` (which also updates `apps/api/migrations_lockfile.txt`), and touch only `teamos_*` tables.
+The app's label is `teamos`, so a model `Foo` gets the table `teamos_foo` beside Plane's tables. Our migrations live in `apps/api/plane/teamos/migrations/`, are made with Plane's `makemigrations` (which also updates `apps/api/migrations_lockfile.txt`), and touch only `teamos_*` tables. Plane's `makemigrations` rewrites the lockfile whole, so it cannot carry a `TEAMOS:` marker; it is listed in `teamos/ci/unmarked-files.txt`.
+
+## Tables
+
+The models are in `apps/api/plane/teamos/models/`, one file per area. Each change of our models comes with one migration of its own, made with `makemigrations teamos`; our migrations touch only `teamos_*` tables.
+The models are in `apps/api/plane/teamos/models/`, one file per area. Each change of our models comes with one migration of its own, made with `makemigrations teamos`; our migrations touch only `teamos_*` tables.
+
+What changed from test-plane's tables:
+
+- Each `custom_x` table is now `teamos_x`.
+- An id that points at a row of Plane's (a workspace, project, work item, label, state or user) or of ours is a foreign key, so the database checks it.
+- A list of ids in a `uuid[]` column is now a join table, as the table below shows.
+- `created_at` and `updated_at` are set by Django on every save (test-plane set `updated_at` by hand, and missed it in places).
+- Every row has a random `id`, except `teamos_task`, whose key is the Plane work item. A table that had a two-column key (`custom_setting`, `custom_notification_pref`, `custom_manager_snapshot`) has an `id` and a unique constraint on those columns.
+- `custom_audit.at` is now `created_at`.
+- Each check and partial unique index of `schema.sql` is a named constraint (`teamos_<table>_..._check`, `..._unique`). A refused write names it in its error.
+
+| Area (file) | Tables |
+| --- | --- |
+| Role map (`org.py`) | `teamos_level`, `teamos_level_assign_department`, `teamos_department`, `teamos_role`, `teamos_role_assign_department`, `teamos_person`, `teamos_person_history`, `teamos_manager_snapshot` |
+| Tasks (`tasks.py`) | `teamos_task_type`, `teamos_task_type_field`, `teamos_intake_template`, `teamos_intake_template_field`, `teamos_intake_template_first_type`, `teamos_task` |
+| Fields (`fields.py`) | `teamos_field`, `teamos_field_option`, `teamos_field_value` |
+| Task flow (`flow.py`) | `teamos_task_type_transition`, `teamos_task_schedule`, `teamos_escalation_step` |
+| Work item templates (`templates.py`) | `teamos_work_item_template`, `teamos_work_item_template_field`, `teamos_work_item_template_label`, `teamos_work_item_template_assignee`, `teamos_work_item_template_assignee_role` |
+| Audit, settings, notifications (`activity.py`) | `teamos_audit`, `teamos_setting`, `teamos_notification`, `teamos_notification_pref` |
+
+The join tables that replace id lists:
+
+| Was | Now |
+| --- | --- |
+| `custom_level.assign_departments`, `custom_role.assign_departments` | `teamos_level_assign_department`, `teamos_role_assign_department` |
+| `custom_intake_template.first_type_ids` | `teamos_intake_template_first_type`, with a `position` for the order |
+| `custom_work_item_template.label_ids`, `assignee_ids`, `assignee_role_ids` | `teamos_work_item_template_label`, `teamos_work_item_template_assignee`, `teamos_work_item_template_assignee_role` |
+
+Not carried over:
+
+- `custom_setup_invitation`: Plane's own invitations take its place (phase 4).
+- `custom_org_chart`: test-plane no longer reads it.
+- `custom_processed_activity` and `custom_activity_watermark`: they come back with the hook in Plane's activity task, in a later migration.
+
+### Shaped for any company
+
+test-plane's tasks and templates followed one company's process. Migration `0002` replaces each of those parts with rows a company sets:
+
+| test-plane had | TeamOS has |
+| --- | --- |
+| Three field lists in JSON: `custom_intake_template.fields`, `custom_work_item_template.fields`, and the values in `custom_task.intake_data` or as `Label: value` lines in the description | One field list per workspace, `teamos_field` (with `teamos_field_option` for a choice field). Task types, intake templates and work item templates each name the fields they ask for, with `required` and `position` (`teamos_task_type_field`, `teamos_intake_template_field`, `teamos_work_item_template_field`). A value is a `teamos_field_value` row on the work item, in the column for its type (`value_text`, `value_number`, `value_date`, `value_option`, `value_user`, `value_bool`), so it can be searched and sorted. |
+| `custom_task_type.next_type`: one type follows another | `teamos_task_type_transition`: when a task is completed (or cancelled), a task of each matching transition's type is made, so a flow can branch. `when_option` limits a transition to tasks whose choice field has that option. A task names its `previous_issue` and the `transition` that made it, and the same transition never makes a second task after the same one. |
+| `custom_task_type.recurrence`: `weekly` or `monthly` | `teamos_task_schedule`: every `interval` days, weeks, months or years from `starts_on`, weekly on chosen `weekdays` (0 Monday to 6 Sunday), monthly on a `month_day` (-1 the last). A task made by a schedule names it and its date (`scheduled_for`), one task per date. |
+| The `escalation_days` setting: the team lead after N working days overdue, the role above after 2N | `teamos_escalation_step`: steps in order of `position`, each after a number of working days overdue, to the team lead, the role above, or a named role, and optionally a new priority. A task type can have its own steps; the workspace's apply to the others. `teamos_task.escalation_level` is the position of the last step taken. |
+
+The rules that read these rows come with the features in phase 4. The database already refuses rows that could not run: a weekly schedule with no weekdays, a type that follows itself with no condition, a role step with no role, a value in two columns.
+
+### Plane's models
+
+Our code reaches Plane's models only through `apps/api/plane/teamos/plane.py`, so a Plane release that renames or moves one breaks that file and its tests, not every file of ours. Users are referred to with `settings.AUTH_USER_MODEL`, as Plane does.
+
+A link from one of our tables to one of Plane's has `related_name="+"`:
+
+- Plane's models get no new attribute.
+- Plane's soft delete (setting `deleted_at`, then `soft_delete_related_objects` in `plane/bgtasks/deletion_task.py`) does not reach our rows.
+- Only when Plane deletes a row for good does its `on_delete` act on ours, as test-plane's foreign keys did: a task goes with its work item (`CASCADE`), and a notification keeps its row with the work item emptied (`SET_NULL`).
 
 ## The API
 
@@ -32,7 +93,7 @@ Everything is under `/api/teamos/`. Plane's proxy already sends `/api/*` to the 
 
 ## Tests
 
-Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. To run only ours:
+Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry over from test-plane: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company unlike test-plane's, an IT support desk. To run only ours:
 
 ```bash
 docker compose -f docker-compose-test.yml run --rm --build api-tests pytest plane/teamos
