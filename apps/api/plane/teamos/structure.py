@@ -127,9 +127,9 @@ def save_permissions(row, fields):
 
 
 def rule(check, *args):
-    """Runs a role map check; a broken rule is refused with its reason."""
+    """Runs a role map check, and answers what it returns; a broken rule is refused with its reason."""
     try:
-        check(*args)
+        return check(*args)
     except RuleError as exc:
         raise TeamosError(str(exc), code="breaks_the_chart", status=status.HTTP_409_CONFLICT) from None
 

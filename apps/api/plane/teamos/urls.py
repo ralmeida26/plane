@@ -5,6 +5,7 @@
 
 from django.urls import path, re_path
 
+from .people import PeopleList, PersonDetail
 from .views import AuditEndpoint, MyAccessEndpoint, NoSuchEndpoint, TeamosEndpoint
 from .structure import (
     DepartmentDetail,
@@ -48,6 +49,9 @@ urlpatterns = [
     ),
     path("workspaces/<str:slug>/structure/roles/", RoleList.as_view(), name="teamos-roles"),
     path("workspaces/<str:slug>/structure/roles/<uuid:role_id>/", RoleDetail.as_view(), name="teamos-role"),
+    # People (people.py)
+    path("workspaces/<str:slug>/people/", PeopleList.as_view(), name="teamos-people"),
+    path("workspaces/<str:slug>/people/<uuid:person_id>/", PersonDetail.as_view(), name="teamos-person"),
     # Last: any other address under /api/teamos/ gets a 404 in TeamOS's error shape.
     re_path(r"^.*$", NoSuchEndpoint.as_view(), name="teamos-no-such-endpoint"),
 ]
