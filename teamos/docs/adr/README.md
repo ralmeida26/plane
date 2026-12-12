@@ -10,6 +10,7 @@ Each file here records one decision about TeamOS: what we knew, what we chose, a
 | [0004](0004-own-tables-in-plane-database.md)        | Keep the company data in tables of our own in Plane's database  | Accepted |
 | [0005](0005-merge-plane-releases-before-go-live.md) | Merge Plane's releases after the last phase, before go-live     | Accepted |
 | [0006](0006-shared-with-other-companies.md)         | Share TeamOS with other companies, each on its own installation | Accepted |
+| [0007](0007-workspaces-in-god-mode-only.md)         | Create workspaces in God mode only, so many per installation    | Accepted |
 
 ## Adding one
 

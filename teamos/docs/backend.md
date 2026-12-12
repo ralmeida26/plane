@@ -4,13 +4,16 @@ TeamOS's backend is a Django app inside Plane's own backend: `apps/api/plane/tea
 
 ## How it joins Plane
 
-Four marked lines in Plane's files:
+Marked lines in Plane's files:
 
-| Plane file                                        | Line                                                                                                                                                                                                              |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/api/plane/settings/common.py`               | `"plane.teamos"` in `INSTALLED_APPS`                                                                                                                                                                              |
-| `apps/api/plane/urls.py`                          | `path("api/teamos/", include("plane.teamos.urls"))`, first in `urlpatterns` so none of Plane's `api/` routes can take our URLs                                                                                    |
-| `apps/api/plane/bgtasks/issue_activities_task.py` | `from plane.teamos.hooks import activity_saved`, and at the end of `issue_activity`, `activity_saved(type, issue_id, issue_activities_created)` ([Reacting to work item changes](#reacting-to-work-item-changes)) |
+| Plane file                                        | Line                                                                                                                                                                                                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/plane/settings/common.py`               | `"plane.teamos"` in `INSTALLED_APPS`                                                                                                                                                                                                  |
+| `apps/api/plane/urls.py`                          | `path("api/teamos/", include("plane.teamos.urls"))`, first in `urlpatterns` so none of Plane's `api/` routes can take our URLs                                                                                                        |
+| `apps/api/plane/bgtasks/issue_activities_task.py` | `from plane.teamos.hooks import activity_saved`, and at the end of `issue_activity`, `activity_saved(type, issue_id, issue_activities_created)` ([Reacting to work item changes](#reacting-to-work-item-changes))                     |
+| `apps/api/plane/app/views/workspace/base.py`      | In `WorkSpaceViewSet.create` (the web app's `POST /api/workspaces/`): the refusal when workspaces are created in God mode only says why (`GOD_MODE_ONLY`); `room()` before the save; `created()` after it ([Workspaces](#workspaces)) |
+| `apps/api/plane/license/api/views/workspace.py`   | In `InstanceWorkSpaceEndpoint.post` (God mode's `POST /api/instances/workspaces/`): `room()` before the save, `created()` after it ([Workspaces](#workspaces))                                                                        |
+| `apps/api/plane/license/api/views/instance.py`    | In `InstanceEndpoint.get`: `is_workspace_creation_disabled` is also true at the workspace limit ([Workspaces](#workspaces))                                                                                                           |
 
 The app's label is `teamos`, so a model `Foo` gets the table `teamos_foo` beside Plane's tables. Our migrations live in `apps/api/plane/teamos/migrations/`, are made with Plane's `makemigrations` (which also updates `apps/api/migrations_lockfile.txt`), and touch only `teamos_*` tables. Plane's `makemigrations` rewrites the lockfile whole, so it cannot carry a `TEAMOS:` marker; it is listed in `teamos/ci/unmarked-files.txt`.
 
@@ -36,7 +39,6 @@ What changed from test-plane's tables:
 | Fields (`fields.py`)                           | `teamos_field`, `teamos_field_option`, `teamos_field_value`                                                                                                                                |
 | Task flow (`flow.py`)                          | `teamos_task_type_transition`, `teamos_task_schedule`, `teamos_escalation_step`                                                                                                            |
 | Work item templates (`templates.py`)           | `teamos_work_item_template`, `teamos_work_item_template_field`, `teamos_work_item_template_label`, `teamos_work_item_template_assignee`, `teamos_work_item_template_assignee_role`         |
-| Audit, settings, notifications (`activity.py`) | `teamos_audit`, `teamos_setting`, `teamos_notification`, `teamos_notification_pref`                                                                                 |
 
 The join tables that replace id lists:
 
@@ -194,6 +196,17 @@ The settings of a level or a role are `can_create_tickets`, `can_create_projects
 - **Leaving the workspace leaves the chart.** When a login is no longer an active member (a workspace admin removed it, or it left), the person linked to it leaves the chart that day: end date today (or their start date, if they have not started), a `leave` history row, a leaving date still to come and a planned move cancelled, no acting role, and `person_left_workspace` as the System user (`Hugo left the org chart: their login is no longer a member of the workspace; end date set to …`). Their record, history and login stay; clearing the end date is refused while the login is not a member (`Hugo's login is no longer a member of the workspace: invite them again, or take the login off, to bring them back.`).
 - **When.** Plane adds members with `bulk_create` and `update()` on several paths (accepting an invitation, signing up), which send no signal, so `sync()` looks at the members as they are: before every read of the chart (`Access.of`) and in each pass of the jobs ("sync logins"). With nothing to do it is two small queries. Plane's own files stay as they are.
 - **The login state** of a person (`login_state` in their view): `linked`, `gone` (no longer a member), `waiting` (linked by email when they join) or `none`. An editor also gets `user_id` and `link_by_email`.
+
+## Workspaces
+
+Workspaces are created in God mode only, and an installation holds so many: one unless `plane.env` says another number ([ADR 0007](adr/0007-workspaces-in-god-mode-only.md)). `workspaces.py` has the checks, rebuilt from test-plane's `org/workspaces.py`, which made them in its proxy; `instance.py` the God mode endpoint that reads it.
+
+- **God mode only** is Plane's own God mode setting, "Prevent anyone else from creating a workspace" (`DISABLE_WORKSPACE_CREATION`). A TeamOS installation turns it on the first time it starts ([teamos/deploy/README.md](../deploy/README.md)); the instance admin may switch it in God mode, as Plane allows. With it on, Plane's web create view refuses with `403` and, in a marked line, the real reason: "Workspaces are created by the instance admin in God mode. To work in an existing one, ask the instance admin for an invitation."
+- **The limit** is `TEAMOS_MAX_WORKSPACES` in `plane.env`, passed to the api: 1 when not set, 0 for no limit, as test-plane's `MAX_WORKSPACES`; a value that is not a whole number keeps 1 and is logged. A change takes recreating the api. Both of Plane's create views call `room()` after their own checks (so a request without a name or with a slug in use keeps Plane's reason) and refuse at the limit with `403`, `error_code` `WORKSPACE_LIMIT_REACHED`, and for example "This installation is limited to one workspace and it already exists. Another workspace cannot be created. To work in an existing one, ask the instance admin for an invitation." Workspaces already there stay, also when there are more of them than the limit.
+- **Nothing offers what would be refused.** At the limit, Plane's instance answer (`GET /api/instances/`) has `is_workspace_creation_disabled` true, so the web app shows no "Create workspace" and its create page says "Only your instance admin can create workspaces". Plane keeps that answer for two hours; a new workspace and every migrate drop it (`refresh_instance()`). God mode's own pages hide their button ([admin.md](admin.md#workspaces)).
+- **The audit trail** of a new workspace starts with `workspace_created` (area `workspace`): `Created the workspace "Name"`, with " in God mode" when it was created there, by whoever created it, with its name and slug.
+- **`GET /api/teamos/instances/workspace-limit/`** answers `workspace_limit`, `workspaces` (how many there are), `reached` and `message` (the refusal, at the limit), for God mode's workspace pages. Only the instance admin: Plane reads God mode's own session (`admin-session-id`) for an address with "instances" in it; anyone else gets `403` "Only the instance admin reads this, in God mode.", and a request without a sign-in `401`.
+- **Not covered.** Two create requests at the very same moment can both find room, since Plane's create views do not run in one transaction; only the instance admin creates workspaces. A workspace its owner deletes leaves Plane's cached instance answer saying creation is disabled for up to two hours.
 
 ## Audit trail
 

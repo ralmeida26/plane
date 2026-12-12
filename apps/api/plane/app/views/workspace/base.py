@@ -49,6 +49,7 @@ from plane.license.utils.instance_value import get_configuration_value
 from plane.bgtasks.workspace_seed_task import workspace_seed
 from plane.utils.url import contains_url
 from plane.utils.csv_utils import sanitize_csv_row
+from plane.teamos import workspaces as teamos_workspaces  # TEAMOS: workspaces in God mode only, so many an installation
 
 
 class WorkSpaceViewSet(BaseViewSet):
@@ -92,7 +93,7 @@ class WorkSpaceViewSet(BaseViewSet):
 
             if DISABLE_WORKSPACE_CREATION == "1":
                 return Response(
-                    {"error": "Workspace creation is not allowed"},
+                    {"error": teamos_workspaces.GOD_MODE_ONLY},  # TEAMOS: the real reason, and what to do
                     status=status.HTTP_403_FORBIDDEN,
                 )
 
@@ -120,6 +121,8 @@ class WorkSpaceViewSet(BaseViewSet):
                 )
 
             if serializer.is_valid(raise_exception=True):
+                if refusal := teamos_workspaces.room():  # TEAMOS: no more workspaces than the installation may hold
+                    return refusal  # TEAMOS: with the reason
                 serializer.save(owner=request.user)
                 # Create Workspace member
                 _ = WorkspaceMember.objects.create(
@@ -128,6 +131,7 @@ class WorkSpaceViewSet(BaseViewSet):
                     role=20,
                     company_role=request.data.get("company_role", ""),
                 )
+                teamos_workspaces.created(serializer.data["id"], request.user, in_god_mode=False)  # TEAMOS: audit trail
 
                 # Get total members and role
                 total_members = WorkspaceMember.objects.filter(workspace_id=serializer.data["id"]).count()

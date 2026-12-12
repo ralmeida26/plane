@@ -23,6 +23,7 @@ import { WorkspaceListItem } from "@/components/workspace/list-item";
 import { setPromiseToast } from "@plane/blocks/toast";
 // hooks
 import { useInstance, useWorkspace } from "@/hooks/store";
+import { TeamosWorkspaceLimitNote, useTeamosWorkspaceLimit } from "@/teamos/workspace-limit"; // TEAMOS: the workspace limit
 // types
 import type { Route } from "./+types/page";
 
@@ -43,6 +44,7 @@ const WorkspaceManagementPage = observer(function WorkspaceManagementPage(_props
   // derived values
   const disableWorkspaceCreation = formattedConfig?.DISABLE_WORKSPACE_CREATION ?? "";
   const hasNextPage = paginationInfo?.next_page_results && paginationInfo?.next_cursor !== undefined;
+  const teamosLimit = useTeamosWorkspaceLimit(); // TEAMOS: no "Create workspace" at the workspace limit
 
   // fetch data
   useSWR("INSTANCE_CONFIGURATIONS", () => fetchInstanceConfigurations());
@@ -70,6 +72,7 @@ const WorkspaceManagementPage = observer(function WorkspaceManagementPage(_props
     });
 
     await updateConfigPromise
+      // oxlint-disable-next-line promise/always-return -- TEAMOS: Plane's own line; the commit hook lints the whole file
       .then(() => {
         setIsSubmitting(false);
       })
@@ -137,17 +140,22 @@ const WorkspaceManagementPage = observer(function WorkspaceManagementPage(_props
                   Member.
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  stretch="auto"
-                  nativeButton={false}
-                  render={<Link href="/workspace/create" />}
-                  label="Create workspace"
-                />
-              </div>
+              {/* TEAMOS: begin (no "Create workspace" once the installation holds as many workspaces as it may) */}
+              {!teamosLimit?.reached && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    stretch="auto"
+                    nativeButton={false}
+                    render={<Link href="/workspace/create" />}
+                    label="Create workspace"
+                  />
+                </div>
+              )}
+              {/* TEAMOS: end */}
             </div>
+            <TeamosWorkspaceLimitNote /* TEAMOS: why no workspace can be created, at the limit */ />
             <div className="flex flex-col gap-4 py-2">
               {workspaceIds.length > 0 ? (
                 workspaceIds.map((workspaceId) => <WorkspaceListItem key={workspaceId} workspaceId={workspaceId} />)
