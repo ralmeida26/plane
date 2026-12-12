@@ -27,7 +27,7 @@ Build inside our own copy of Plane Community Edition (this repository).
 ## Consequences
 
 - One app, one sign-in, and any screen can change.
-- Every Plane release has to be merged into our copy ([0005](0005-merge-every-plane-release.md)). Each marked change can conflict, so the fewer and smaller they are, the cheaper an upgrade. Public forks that fell behind, such as Pi-Plane, now copy Plane's fixes over by hand.
+- Every Plane release has to be merged into our copy ([0005](0005-merge-plane-releases-before-go-live.md)). Each marked change can conflict, so the fewer and smaller they are, the cheaper an upgrade. Public forks that fell behind, such as Pi-Plane, now copy Plane's fixes over by hand.
 - A release can rename a model, field or component we use without any merge conflict. Plane's tests, ours, the image build and the end-to-end scenarios have to catch it before a deploy.
 - Plane is licensed under AGPL-3.0, and we change it, so everyone who uses the installation, staff included, must be able to get the changed source. The switch-over adds a link to it; the approach is to be confirmed with whoever owns licensing.
 - The page patches and proxy rules of test-plane are not carried over: each becomes a marked change in Plane's code or a page of ours.

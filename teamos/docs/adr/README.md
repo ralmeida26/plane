@@ -2,13 +2,13 @@
 
 Each file here records one decision about TeamOS: what we knew, what we chose, and what follows from it. Read them to learn why the repository is the way it is, before changing something that looks odd.
 
-| No.                                                | Decision                                                       | Status   |
-| -------------------------------------------------- | -------------------------------------------------------------- | -------- |
-| [0001](0001-build-inside-our-own-copy-of-plane.md) | Build TeamOS inside our own copy of Plane                      | Accepted |
-| [0002](0002-one-private-repository.md)             | Keep our copy of Plane in one private repository               | Accepted |
-| [0003](0003-backend-inside-plane.md)               | Build the backend as a Django app inside Plane's               | Accepted |
-| [0004](0004-own-tables-in-plane-database.md)       | Keep the company data in tables of our own in Plane's database | Accepted |
-| [0005](0005-merge-every-plane-release.md)          | Merge every Plane release within about two weeks               | Proposed |
+| No.                                                 | Decision                                                       | Status   |
+| --------------------------------------------------- | -------------------------------------------------------------- | -------- |
+| [0001](0001-build-inside-our-own-copy-of-plane.md)  | Build TeamOS inside our own copy of Plane                      | Accepted |
+| [0002](0002-one-private-repository.md)              | Keep our copy of Plane in one private repository               | Accepted |
+| [0003](0003-backend-inside-plane.md)                | Build the backend as a Django app inside Plane's               | Accepted |
+| [0004](0004-own-tables-in-plane-database.md)        | Keep the company data in tables of our own in Plane's database | Accepted |
+| [0005](0005-merge-plane-releases-before-go-live.md) | Merge Plane's releases after the last phase, before go-live    | Accepted |
 
 ## Adding one
 
