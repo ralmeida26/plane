@@ -5,6 +5,8 @@
 
 import type { ITeamosAccessStore } from "./access.store";
 import { TeamosAccessStore } from "./access.store";
+import type { ITeamosAuditStore } from "./audit.store";
+import { TeamosAuditStore } from "./audit.store";
 import type { ITeamosPeopleStore } from "./people.store";
 import { TeamosPeopleStore } from "./people.store";
 import type { ITeamosStructureStore } from "./structure.store";
@@ -18,10 +20,12 @@ export class TeamosRootStore {
   access: ITeamosAccessStore;
   structure: ITeamosStructureStore;
   people: ITeamosPeopleStore;
+  audit: ITeamosAuditStore;
 
   constructor() {
     this.access = new TeamosAccessStore();
     this.structure = new TeamosStructureStore();
     this.people = new TeamosPeopleStore();
+    this.audit = new TeamosAuditStore();
   }
 }

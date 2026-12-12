@@ -28,8 +28,8 @@ const refusalFor = (person: ScenarioPerson) =>
     ? `You may not edit the org chart: your role, ${person.role}, does not allow it.`
     : "You may not edit the org chart: you are not in this workspace's org chart.";
 
-/** Opens Org structure from Plane's sidebar, on one of its tabs. */
-async function openStructure(page: Page, scenario: Scenario, tab = "Levels") {
+/** Opens Org structure from Plane's sidebar; an editor then opens one of its tabs (Roles is the first). */
+async function openStructure(page: Page, scenario: Scenario, tab = "Roles") {
   await page.goto(`/${scenario.slug}/teamos/`);
   const item = page
     .getByRole("link", { name: "Org structure", exact: true })
@@ -38,7 +38,7 @@ async function openStructure(page: Page, scenario: Scenario, tab = "Levels") {
   await expect(page).toHaveURL(new RegExp(`/${scenario.slug}/teamos/structure/?$`));
   await expect(item).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { level: 1, name: "Org structure" })).toBeVisible();
-  if (tab !== "Levels") await page.getByRole("tab", { name: tab }).click();
+  if (tab !== "Roles") await page.getByRole("tab", { name: tab }).click();
   return page.getByRole("region", { name: tab });
 }
 
@@ -46,8 +46,10 @@ async function openStructure(page: Page, scenario: Scenario, tab = "Levels") {
 const firstColumn = (part: ReturnType<Page["getByRole"]>) => part.locator("tbody tr > :first-child");
 
 /**
- * Each person reads the company's structure as the company file sets it up; only those who may edit
- * the org chart get the buttons to change it, and the others are told why not.
+ * Each person reads the company's roles as reporting lines, each role in a box under the role it reports
+ * to, with who holds it. Only those who may edit the org chart have the other parts (levels, departments,
+ * permissions, logs) as tabs and the buttons to change them; the others have the Roles part alone, are
+ * told why, and an address of another part opens Roles.
  */
 for (const key of KEYS) {
   test(`Org structure, as ${key}`, async ({ scenario, signedIn }) => {
@@ -55,17 +57,36 @@ for (const key of KEYS) {
     const person = scenario.person(key);
     const page = await signedIn(key);
 
-    const levels = await openStructure(page, scenario);
+    const roles = await openStructure(page, scenario);
+    const lines = roles.getByRole("list", { name: "Reporting lines" });
+    const companyRoles = scenario.company.roles as (Named & { reports_to?: string })[];
+    await Promise.all(companyRoles.map((role) => expect(lines).toContainText(role.name)));
+    // A role that reports to another sits in that role's branch, under its box.
+    const reporting = companyRoles.find((role) => role.reports_to);
+    if (reporting) {
+      const branch = lines.locator("li").filter({ hasText: reporting.reports_to! }).first();
+      await expect(branch.locator(":scope > ul")).toContainText(reporting.name);
+    }
+    await expect(roles.getByText("Each box is a role, under the role it reports to.")).toBeVisible();
+
+    if (!mayEdit(person)) {
+      await expect(page.getByText(refusalFor(person))).toBeVisible();
+      await expect(page.getByRole("tablist")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Add a role" })).toHaveCount(0);
+      await page.goto(`/${scenario.slug}/teamos/structure/?part=logs`);
+      await expect(page.getByRole("region", { name: "Roles" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Logs" })).toHaveCount(0);
+      return;
+    }
+    await expect(page.getByText("You may not edit the org chart")).toHaveCount(0);
+    await expect(page.getByRole("tab")).toHaveText(["Roles", "Levels", "Departments", "Permissions", "Logs"]);
+    await expect(page.getByRole("tab", { name: "Roles" })).toHaveAttribute("aria-selected", "true");
+
+    await page.getByRole("tab", { name: "Levels" }).click();
+    const levels = page.getByRole("region", { name: "Levels" });
     const ladder = (scenario.company.levels as Named[]).toSorted((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
     await expect(firstColumn(levels)).toHaveText(ladder.map((level) => level.name));
-    const addLevel = page.getByRole("button", { name: "Add a level" });
-    if (mayEdit(person)) {
-      await expect(addLevel).toBeVisible();
-      await expect(page.getByText("You may not edit the org chart")).toHaveCount(0);
-    } else {
-      await expect(page.getByText(refusalFor(person))).toBeVisible();
-      await expect(addLevel).toHaveCount(0);
-    }
+    await expect(page.getByRole("button", { name: "Add a level" })).toBeVisible();
 
     await page.getByRole("tab", { name: "Departments" }).click();
     const departments = page.getByRole("region", { name: "Departments" });
@@ -90,11 +111,18 @@ test("Org structure, changed by an editor", async ({ scenario, signedIn }) => {
   const department = `Projects ${tag}`;
   const role = `Project Lead ${tag}`;
 
-  const levels = await openStructure(page, scenario);
+  const levels = await openStructure(page, scenario, "Levels");
   await page.getByRole("button", { name: "Add a level" }).click();
   await page.getByLabel("Level name").fill(level);
   await page.getByRole("button", { name: "Add the level" }).click();
   await expect(firstColumn(levels).last()).toHaveText(level);
+
+  // Logs: the change is the newest of the chart's, made by the editor, under the name Plane shows for
+  // them (their display name; the scenario's users have their email's first part, as Plane's sign-up gives).
+  await page.getByRole("tab", { name: "Logs" }).click();
+  const newest = page.getByRole("region", { name: "Logs" }).locator("tbody tr").first();
+  await expect(newest).toContainText(`Added the level "${level}"`);
+  await expect(newest.getByRole("cell").nth(1)).toHaveText(editor.email.split("@")[0]);
 
   await page.getByRole("tab", { name: "Departments" }).click();
   const departments = page.getByRole("region", { name: "Departments" });
@@ -105,6 +133,8 @@ test("Org structure, changed by an editor", async ({ scenario, signedIn }) => {
 
   await page.getByRole("tab", { name: "Roles" }).click();
   const roles = page.getByRole("region", { name: "Roles" });
+  // The list is where a role is edited and retired; the view stays when the tab changes.
+  await roles.getByRole("button", { name: "List" }).click();
   await page.getByRole("button", { name: "Add a role" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a role" });
   await dialog.getByLabel("Role (job title)").fill(role);
@@ -118,6 +148,14 @@ test("Org structure, changed by an editor", async ({ scenario, signedIn }) => {
   // The first role of a department leads it.
   await expect(row).toContainText("Lead role");
   await expect(row).toContainText("Vacant");
+  // As reporting lines, a vacant role's box is dashed.
+  await roles.getByRole("button", { name: "Reporting lines" }).click();
+  const box = roles
+    .getByRole("list", { name: "Reporting lines" })
+    .locator("div.border-dashed")
+    .filter({ hasText: role });
+  await expect(box).toContainText("Vacant");
+  await roles.getByRole("button", { name: "List" }).click();
 
   // A level that still has a role is not retired, and the page says why.
   await page.getByRole("tab", { name: "Levels" }).click();

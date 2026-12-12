@@ -444,3 +444,32 @@ class TestLeavingDates:
         self.change(company, "Hugo", end_date=days(company, 30))
         assert self.kinds(company) == [("Leaves", "planned"), ("Returned", "done"), ("Leaves", "done")]
         assert self.profile(company, "Hugo")["person"]["status"] == "active"
+
+
+@pytest.mark.django_db
+class TestChart:
+    URL = "/api/teamos/workspaces/harbour/chart/"
+
+    def test_the_chart_of_today_from_where_the_reader_is(self, company):
+        data = client_for(company["handler"]).get(self.URL).json()
+        ids = {p["full_name"]: p["id"] for p in data["people"]}
+        assert data["me_id"] == ids["Hugo"]
+        assert [p["full_name"] for p in data["people"]] == ["Harper", "Hugo", "Lena"]
+        managers = {p["full_name"]: p["manager_id"] for p in data["people"]}
+        assert managers == {"Harper": ids["Lena"], "Hugo": ids["Lena"], "Lena": None}
+        lena = next(p for p in data["people"] if p["full_name"] == "Lena")
+        assert lena["level"]["name"] == "Manager" and lena["level"]["rank"] == 1
+        assert lena["role"]["name"] == "Head of Claims" and lena["department"]["name"] == "Claims"
+        departments = {d["name"]: (d["path"], d["lead_person_id"]) for d in data["departments"]}
+        assert departments == {"Claims": (["Claims"], ids["Lena"]), "People": (["Claims", "People"], ids["Harper"])}
+
+    def test_someone_outside_the_chart_or_not_started_is_not_in_it(self, company):
+        later = (workspace_today(company["ws"]) + datetime.timedelta(days=5)).isoformat()
+        client_for(company["hr"]).post(
+            URL,
+            {"user_id": str(company["newcomer"].id), "role_id": str(company["handler_role"].id), "start_date": later},
+            format="json",
+        )
+        data = client_for(company["newcomer"]).get(self.URL).json()
+        assert data["me_id"] is None
+        assert "Newcomer" not in [p["full_name"] for p in data["people"]]

@@ -13,16 +13,27 @@ import { SelectField } from "@makeplane/propel/components/select-field";
 import { useTeamosStructure } from "@/teamos/hooks/use-teamos";
 import type { TTeamosRole, TTeamosStructure } from "@/teamos/types";
 import { RowActions, StructureDialog, StructureTable, cell, useStructureChange } from "./common";
+import { RoleLines } from "./role-lines";
 
 const NONE = "none";
 
-/** Structure › Roles: the job titles, each in one department on one level, reporting to one other role. */
+/** How Structure › Roles shows the roles: as reporting lines, or as a list (where an editor changes them). */
+export type TRolesView = "lines" | "list";
+
+/**
+ * Structure › Roles: the job titles, each in one department on one level, reporting to one other role,
+ * as reporting lines or as a list.
+ */
 export const StructureRoles = observer(function StructureRoles({
   workspaceSlug,
   structure,
+  view,
+  onView,
 }: {
   workspaceSlug: string;
   structure: TTeamosStructure;
+  view: TRolesView;
+  onView: (view: TRolesView) => void;
 }) {
   const run = useStructureChange(workspaceSlug);
   const [editing, setEditing] = useState<TTeamosRole | "new" | null>(null);
@@ -57,54 +68,75 @@ export const StructureRoles = observer(function StructureRoles({
           </div>
         )}
       </div>
-      <StructureTable
-        head={["Role", "Department", "Level", "Reports to", "Held by", "Acting holder", ...(canEdit ? [""] : [])]}
-        empty="No roles yet."
-      >
-        {roles.map((role) => (
-          <tr key={role.id}>
-            <td className={cell}>
-              <span className="flex items-center gap-2">
-                {role.name}
-                {role.is_lead && <Badge variant="brand" size="sm" label="Lead role" />}
-              </span>
-            </td>
-            <td className={cell}>{departmentName(role.department_id)}</td>
-            <td className={cell}>{levelName(role.level_id)}</td>
-            <td className={cell}>{roleName(role.reports_to_role_id) ?? "No one"}</td>
-            <td className={cell}>
-              {role.holders.length ? (
-                role.holders.map((person) => person.full_name).join(", ")
-              ) : (
-                <span className="text-tertiary">Vacant</span>
-              )}
-            </td>
-            <td className={cell}>{role.acting_person?.full_name ?? "—"}</td>
-            {canEdit && (
-              <td className={cell}>
-                <RowActions>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    stretch="auto"
-                    label="Edit"
-                    aria-label={`Edit the role ${role.name}`}
-                    onClick={() => setEditing(role)}
-                  />
-                  <Button
-                    variant="danger-outline"
-                    size="sm"
-                    stretch="auto"
-                    label="Retire"
-                    aria-label={`Retire the role ${role.name}`}
-                    onClick={() => void run("delete", `roles/${role.id}/`, {}, `Retired the role "${role.name}".`)}
-                  />
-                </RowActions>
-              </td>
-            )}
-          </tr>
+      <div role="group" aria-label="How to show the roles" className="flex gap-1">
+        {(
+          [
+            ["lines", "Reporting lines"],
+            ["list", "List"],
+          ] as const
+        ).map(([value, label]) => (
+          <Button
+            key={value}
+            variant={view === value ? "primary" : "secondary"}
+            size="sm"
+            stretch="auto"
+            label={label}
+            aria-pressed={view === value}
+            onClick={() => onView(value)}
+          />
         ))}
-      </StructureTable>
+      </div>
+      {view === "lines" && <RoleLines workspaceSlug={workspaceSlug} structure={structure} />}
+      {view === "list" && (
+        <StructureTable
+          head={["Role", "Department", "Level", "Reports to", "Held by", "Acting holder", ...(canEdit ? [""] : [])]}
+          empty="No roles yet."
+        >
+          {roles.map((role) => (
+            <tr key={role.id}>
+              <td className={cell}>
+                <span className="flex items-center gap-2">
+                  {role.name}
+                  {role.is_lead && <Badge variant="brand" size="sm" label="Lead role" />}
+                </span>
+              </td>
+              <td className={cell}>{departmentName(role.department_id)}</td>
+              <td className={cell}>{levelName(role.level_id)}</td>
+              <td className={cell}>{roleName(role.reports_to_role_id) ?? "No one"}</td>
+              <td className={cell}>
+                {role.holders.length ? (
+                  role.holders.map((person) => person.full_name).join(", ")
+                ) : (
+                  <span className="text-tertiary">Vacant</span>
+                )}
+              </td>
+              <td className={cell}>{role.acting_person?.full_name ?? "—"}</td>
+              {canEdit && (
+                <td className={cell}>
+                  <RowActions>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      stretch="auto"
+                      label="Edit"
+                      aria-label={`Edit the role ${role.name}`}
+                      onClick={() => setEditing(role)}
+                    />
+                    <Button
+                      variant="danger-outline"
+                      size="sm"
+                      stretch="auto"
+                      label="Retire"
+                      aria-label={`Retire the role ${role.name}`}
+                      onClick={() => void run("delete", `roles/${role.id}/`, {}, `Retired the role "${role.name}".`)}
+                    />
+                  </RowActions>
+                </td>
+              )}
+            </tr>
+          ))}
+        </StructureTable>
+      )}
       <RoleDialog workspaceSlug={workspaceSlug} structure={structure} role={editing} onClose={() => setEditing(null)} />
     </section>
   );

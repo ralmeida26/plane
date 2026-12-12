@@ -7,20 +7,24 @@ import { action, makeObservable, observable, runInAction } from "mobx";
 import { computedFn } from "mobx-utils";
 import { TeamosApiError, toTeamosError } from "@/teamos/services/api.service";
 import { TeamosPeopleService } from "@/teamos/services/people.service";
-import type { TTeamosPeople, TTeamosPersonReview, TTeamosProfile } from "@/teamos/types";
+import type { TTeamosChart, TTeamosPeople, TTeamosPersonReview, TTeamosProfile } from "@/teamos/types";
 
 export interface ITeamosPeopleStore {
   /** workspace slug -> the people in its chart */
   peopleMap: Record<string, TTeamosPeople>;
   /** person id -> their profile */
   profileMap: Record<string, TTeamosProfile>;
-  /** a workspace slug or a person id -> why it could not be read */
+  /** workspace slug -> its chart of today (My chart) */
+  chartMap: Record<string, TTeamosChart>;
+  /** a workspace slug, "chart:" and a slug, or a person id -> why it could not be read */
   errorMap: Record<string, TeamosApiError>;
+  getChart: (workspaceSlug: string) => TTeamosChart | undefined;
   getPeople: (workspaceSlug: string) => TTeamosPeople | undefined;
   getProfile: (personId: string) => TTeamosProfile | undefined;
   getError: (key: string) => TeamosApiError | undefined;
   fetchPeople: (workspaceSlug: string) => Promise<TTeamosPeople>;
   fetchProfile: (workspaceSlug: string, personId: string) => Promise<TTeamosProfile>;
+  fetchChart: (workspaceSlug: string) => Promise<TTeamosChart>;
   /** The review step: where the person lands and who their manager will be. Saves nothing. */
   review: (workspaceSlug: string, personId: string | null, data: object) => Promise<TTeamosPersonReview>;
   /**
@@ -35,6 +39,7 @@ export interface ITeamosPeopleStore {
 export class TeamosPeopleStore implements ITeamosPeopleStore {
   peopleMap: Record<string, TTeamosPeople> = {};
   profileMap: Record<string, TTeamosProfile> = {};
+  chartMap: Record<string, TTeamosChart> = {};
   errorMap: Record<string, TeamosApiError> = {};
   service = new TeamosPeopleService();
 
@@ -42,7 +47,9 @@ export class TeamosPeopleStore implements ITeamosPeopleStore {
     makeObservable(this, {
       peopleMap: observable,
       profileMap: observable,
+      chartMap: observable,
       errorMap: observable,
+      fetchChart: action,
       fetchPeople: action,
       fetchProfile: action,
       save: action,
@@ -53,6 +60,8 @@ export class TeamosPeopleStore implements ITeamosPeopleStore {
   getPeople = computedFn((workspaceSlug: string) => this.peopleMap[workspaceSlug]);
 
   getProfile = computedFn((personId: string) => this.profileMap[personId]);
+
+  getChart = computedFn((workspaceSlug: string) => this.chartMap[workspaceSlug]);
 
   getError = computedFn((key: string) => this.errorMap[key]);
 
@@ -88,6 +97,15 @@ export class TeamosPeopleStore implements ITeamosPeopleStore {
       () => this.service.getProfile(workspaceSlug, personId),
       (profile) => {
         this.profileMap[personId] = profile;
+      }
+    );
+
+  fetchChart = async (workspaceSlug: string) =>
+    this.keep(
+      `chart:${workspaceSlug}`,
+      () => this.service.getChart(workspaceSlug),
+      (chart) => {
+        this.chartMap[workspaceSlug] = chart;
       }
     );
 
