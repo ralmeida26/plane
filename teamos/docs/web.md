@@ -1,6 +1,6 @@
 # The TeamOS pages
 
-The TeamOS pages are pages of Plane's own web app: `apps/web/teamos/`. They are built into Plane's web image and use Plane's sign-in, workspace, sidebar, header and components, so they add no service and no second app. They replace test-plane's static pages and their shared helper (`plane-app/static/lib.js`, `lib.css`): Plane already does what that helper did (the sign-in gate, choosing the workspace, the navigation, dialogs).
+The TeamOS pages are pages of Plane's own web app: `apps/web/teamos/`. They are built into Plane's web image and use Plane's sign-in, workspace, sidebar, header and components, so they add no service and no second app. They replace test-plane's static pages and their shared helper (`plane-app/static/lib.js`, `lib.css`): Plane already does what that helper did (the sign-in gate, choosing the workspace, the navigation, dialogs). The settings for the whole installation are in God mode instead ([admin.md](admin.md)).
 
 ## How they join Plane
 

@@ -4,4 +4,6 @@
  * See the LICENSE file for details.
  */
 
-export const EXTENDED_HEADER_SEGMENT_LABELS: Record<string, string> = {};
+import { TEAMOS_HEADER_SEGMENT_LABELS } from "@/teamos/menu"; // TEAMOS: what the header calls our pages
+
+export const EXTENDED_HEADER_SEGMENT_LABELS: Record<string, string> = { ...TEAMOS_HEADER_SEGMENT_LABELS }; // TEAMOS: our pages
