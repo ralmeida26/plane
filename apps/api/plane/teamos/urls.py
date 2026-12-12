@@ -6,7 +6,14 @@
 from django.urls import path, re_path
 
 from .people import Chart, PeopleList, PersonDetail, PlannedMove
-from .views import AuditEndpoint, MyAccessEndpoint, NoSuchEndpoint, TeamosEndpoint
+from .views import (
+    AuditEndpoint,
+    InvitationList,
+    InvitationResend,
+    MyAccessEndpoint,
+    NoSuchEndpoint,
+    TeamosEndpoint,
+)
 from .instance import InstanceSettings
 from .structure import (
     DepartmentDetail,
@@ -28,6 +35,13 @@ urlpatterns = [
     path("instances/settings/", InstanceSettings.as_view(), name="teamos-instance-settings"),
     path("workspaces/<str:slug>/me/", MyAccessEndpoint.as_view(), name="teamos-me"),
     path("workspaces/<str:slug>/audit/", AuditEndpoint.as_view(), name="teamos-audit"),
+    # Plane's Members settings: when each invitation expires, and "Resend invite" (invitations.py).
+    path("workspaces/<str:slug>/invitations/", InvitationList.as_view(), name="teamos-invitations"),
+    path(
+        "workspaces/<str:slug>/invitations/<uuid:invitation_id>/resend/",
+        InvitationResend.as_view(),
+        name="teamos-invitation-resend",
+    ),
     # Structure: levels, departments, roles and their settings (structure.py).
     path("workspaces/<str:slug>/structure/", StructureRead.as_view(), name="teamos-structure"),
     path("workspaces/<str:slug>/structure/levels/", LevelList.as_view(), name="teamos-levels"),

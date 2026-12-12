@@ -26,6 +26,13 @@ import { ConfirmWorkspaceMemberRemove } from "@/components/workspace/confirm-wor
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 import { useUserPermissions } from "@/hooks/store/user";
+// TEAMOS: begin (when an invitation expires, and Resend invite)
+import {
+  TeamosInvitationExpiry,
+  teamosResendInviteItem,
+  useTeamosResendInvite,
+} from "@/teamos/components/invitations/invitations";
+// TEAMOS: end
 
 type TRoleOption = { key: number; label: string };
 
@@ -49,6 +56,7 @@ export const WorkspaceInvitationsListItem = observer(function WorkspaceInvitatio
   const {
     workspace: { updateMemberInvitation, deleteMemberInvitation, getWorkspaceInvitationDetails },
   } = useMember();
+  const resendInvite = useTeamosResendInvite(); // TEAMOS: Resend invite
   // derived values
   const invitationDetails = getWorkspaceInvitationDetails(invitationId);
   const currentWorkspaceMemberInfo = workspaceInfoBySlug(workspaceSlug.toString());
@@ -108,6 +116,9 @@ export const WorkspaceInvitationsListItem = observer(function WorkspaceInvitatio
   };
 
   const MENU_ITEMS: TContextMenuItem[] = [
+    // TEAMOS: begin (Resend invite: a new invitation to the same address, valid for its days again)
+    teamosResendInviteItem(isAdmin, () => void resendInvite(workspaceSlug.toString(), invitationDetails.id)),
+    // TEAMOS: end
     {
       key: "copy-link",
       action: () => void handleCopyText(),
@@ -150,6 +161,9 @@ export const WorkspaceInvitationsListItem = observer(function WorkspaceInvitatio
           </div>
         </div>
         <div className="flex items-center gap-2 text-caption-sm-regular">
+          {/* TEAMOS: begin (when the invitation expires) */}
+          <TeamosInvitationExpiry workspaceSlug={workspaceSlug.toString()} invitationId={invitationDetails.id} />
+          {/* TEAMOS: end */}
           <Badge variant="warning" size="sm" label={t("common.pending")} />
           <SelectDropdownPlacementContext.Provider value={ROLE_DROPDOWN_PLACEMENT}>
             <Select<TRoleOption>
