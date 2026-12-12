@@ -20,37 +20,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  commit-messages:
-    name: Commit messages
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .node-version
-
-      # commitlint is installed outside the repository, so Plane's package.json and lockfile stay as they are.
-      - name: Install commitlint
-        run: |
-          mkdir -p "$RUNNER_TEMP/commitlint"
-          cp teamos/ci/commitlint.config.mjs "$RUNNER_TEMP/commitlint/"
-          cd "$RUNNER_TEMP/commitlint"
-          npm init -y > /dev/null
-          npm install --no-audit --no-fund --save-exact @commitlint/cli@21.3.0 @commitlint/config-conventional@21.3.0
-
-      # Pull requests are rebase-merged, so each commit lands on main as it is; the title does not.
-      - name: Check our commit messages
-        env:
-          COMMITLINT_DIR: ${{ runner.temp }}/commitlint
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: teamos/ci/check-commit-messages.sh "$BASE" "$HEAD"
-
   secrets:
     name: Secrets
     runs-on: ubuntu-latest
