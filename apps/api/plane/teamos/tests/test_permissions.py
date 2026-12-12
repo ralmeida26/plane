@@ -11,6 +11,7 @@ from rest_framework.test import APIClient
 
 from plane.db.models import User, Workspace, WorkspaceMember
 from plane.teamos.models import Department, Level, Person, Role
+from plane.teamos.errors import TeamosError
 from plane.teamos.permissions import NOT_A_MEMBER, Access
 
 LONG_AGO = datetime.date(2020, 1, 1)
@@ -117,8 +118,17 @@ class TestMyAccessEndpoint:
         for url in (self.url, "/api/teamos/workspaces/no-such-workspace/me/"):
             response = client_for(company["outsider"]).get(url)
             assert response.status_code == 403
-            assert response.json() == {"detail": NOT_A_MEMBER}
+            assert response.json() == {"error": NOT_A_MEMBER, "code": "not_a_member"}
 
     @pytest.mark.contract
     def test_signed_out_is_refused(self, company):
-        assert APIClient().get(self.url).status_code == 401
+        response = APIClient().get(self.url)
+        assert response.status_code == 401
+        assert response.json() == {"error": "Sign in to Plane first.", "code": "not_authenticated"}
+
+    def test_require_refuses_with_the_reason(self, company):
+        with pytest.raises(TeamosError) as refused:
+            Access.of(company["handler"], "harbour").require("can_assign")
+        assert refused.value.status_code == 403 and refused.value.get_codes() == "not_allowed"
+        assert str(refused.value.detail) == "You may not assign work: your role, Handler, does not allow it."
+        Access.of(company["lead"], "harbour").require("can_assign")

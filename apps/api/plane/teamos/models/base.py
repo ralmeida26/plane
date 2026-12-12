@@ -41,7 +41,11 @@ def one_of(field, choices, name, null=False):
     condition = Q(**{f"{field}__in": choices.values})
     if null:
         condition |= Q(**{f"{field}__isnull": True})
-    return models.CheckConstraint(condition=condition, name=name)
+    return models.CheckConstraint(
+        condition=condition,
+        name=name,
+        violation_error_message=f"{field} must be one of: {', '.join(choices.values)}.",
+    )
 
 
 class AssignScope(models.TextChoices):

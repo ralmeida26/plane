@@ -44,12 +44,26 @@ class Field(WorkspaceModel):
         db_table = "teamos_field"
         constraints = [
             models.UniqueConstraint(
-                fields=["workspace", "key"], condition=Q(retired_at__isnull=True), name="teamos_field_key_unique"
+                fields=["workspace", "key"],
+                condition=Q(retired_at__isnull=True),
+                name="teamos_field_key_unique",
+                violation_error_message="A field with this key already exists.",
             ),
             models.UniqueConstraint(
-                F("workspace"), Lower("label"), condition=Q(retired_at__isnull=True), name="teamos_field_label_unique"
+                F("workspace"),
+                Lower("label"),
+                condition=Q(retired_at__isnull=True),
+                name="teamos_field_label_unique",
+                violation_error_message="A field with this label already exists.",
             ),
-            models.CheckConstraint(condition=Q(key__regex=r"^[a-z][a-z0-9_]*$"), name="teamos_field_key_check"),
+            models.CheckConstraint(
+                condition=Q(key__regex=r"^[a-z][a-z0-9_]*$"),
+                name="teamos_field_key_check",
+                violation_error_message=(
+                    "A field key starts with a lowercase letter "
+                    "and holds only lowercase letters, digits and underscores."
+                ),
+            ),
             one_of("type", FieldType, "teamos_field_type_check"),
         ]
 
@@ -67,7 +81,11 @@ class FieldOption(TeamosModel):
         ordering = ["position"]
         constraints = [
             models.UniqueConstraint(
-                F("field"), Lower("label"), condition=Q(retired_at__isnull=True), name="teamos_field_option_unique"
+                F("field"),
+                Lower("label"),
+                condition=Q(retired_at__isnull=True),
+                name="teamos_field_option_unique",
+                violation_error_message="This field already has an option with this label.",
             ),
         ]
 
@@ -104,12 +122,19 @@ class FieldValue(WorkspaceModel):
     class Meta:
         db_table = "teamos_field_value"
         constraints = [
-            models.UniqueConstraint(fields=["issue", "field"], name="teamos_field_value_unique"),
+            models.UniqueConstraint(
+                fields=["issue", "field"],
+                name="teamos_field_value_unique",
+                violation_error_message="This work item already has a value for this field.",
+            ),
             models.CheckConstraint(
                 condition=LessThanOrEqual(
                     Func(*[F(c) for c in VALUE_COLUMNS], function="num_nonnulls", output_field=IntegerField()), 1
                 ),
                 name="teamos_field_value_one_column",
+                violation_error_message=(
+                    "A field value is one thing only: text, a number, a date, an option, a person or a checkbox."
+                ),
             ),
         ]
         indexes = [

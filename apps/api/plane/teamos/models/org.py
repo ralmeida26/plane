@@ -53,7 +53,11 @@ class Level(WorkspaceModel, PermissionFields):
         constraints = [
             *PermissionFields.Meta.constraints,
             models.UniqueConstraint(
-                F("workspace"), Lower("name"), condition=Q(retired_at__isnull=True), name="teamos_level_name_unique"
+                F("workspace"),
+                Lower("name"),
+                condition=Q(retired_at__isnull=True),
+                name="teamos_level_name_unique",
+                violation_error_message="A level with this name already exists.",
             ),
         ]
         indexes = [models.Index(fields=["workspace", "rank"], name="teamos_level_rank_idx")]
@@ -75,6 +79,7 @@ class Department(WorkspaceModel):
                 Lower("name"),
                 condition=Q(retired_at__isnull=True),
                 name="teamos_department_name_unique",
+                violation_error_message="A department with this name already exists.",
             ),
         ]
 
@@ -99,11 +104,16 @@ class Role(WorkspaceModel, PermissionFields):
         constraints = [
             *PermissionFields.Meta.constraints,
             models.UniqueConstraint(
-                F("department"), Lower("name"), condition=Q(retired_at__isnull=True), name="teamos_role_name_unique"
+                F("department"),
+                Lower("name"),
+                condition=Q(retired_at__isnull=True),
+                name="teamos_role_name_unique",
+                violation_error_message="This department already has a role with this name.",
             ),
             models.CheckConstraint(
                 condition=Q(reports_to_role__isnull=True) | ~Q(reports_to_role=F("id")),
                 name="teamos_role_not_self",
+                violation_error_message="A role cannot report to itself.",
             ),
         ]
         indexes = [models.Index(fields=["workspace", "reports_to_role"], name="teamos_role_reports_idx")]
@@ -132,10 +142,15 @@ class Person(WorkspaceModel):
         db_table = "teamos_person"
         constraints = [
             models.CheckConstraint(
-                condition=Q(end_date__isnull=True) | Q(end_date__gte=F("start_date")), name="teamos_person_dates"
+                condition=Q(end_date__isnull=True) | Q(end_date__gte=F("start_date")),
+                name="teamos_person_dates",
+                violation_error_message="A person's end date cannot be before their start date.",
             ),
             models.UniqueConstraint(
-                fields=["workspace", "user"], condition=Q(user__isnull=False), name="teamos_person_user_unique"
+                fields=["workspace", "user"],
+                condition=Q(user__isnull=False),
+                name="teamos_person_user_unique",
+                violation_error_message="This Plane account is already linked to another person in the chart.",
             ),
         ]
         indexes = [models.Index(fields=["workspace", "role"], name="teamos_person_role_idx")]

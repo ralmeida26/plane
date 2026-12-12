@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from django.utils import timezone
 from rest_framework.permissions import BasePermission
 
+from .errors import TeamosError
 from .plane import ROLE, Workspace, WorkspaceMember
 from .rolemap import PERMISSION_ACTIONS, RoleMap
 
@@ -71,6 +72,12 @@ class Access:
             return f"You may not {action}: you are not in this workspace's org chart."
         return f"You may not {action}: your role, {self.role['name']}, does not allow it."
 
+    def require(self, permission):
+        """Refuse with 403 and the reason unless the user may do it."""
+        reason = self.refusal(permission)
+        if reason:
+            raise TeamosError(reason, code="not_allowed", status=403)
+
     def as_dict(self):
         """What the pages need to show only what the user may use."""
         person, role = self.person, self.role
@@ -97,6 +104,7 @@ class IsWorkspaceMember(BasePermission):
     may do there from request.teamos_access."""
 
     message = NOT_A_MEMBER
+    code = "not_a_member"
 
     def has_permission(self, request, view):
         access = Access.of(request.user, view.kwargs.get("slug"))
