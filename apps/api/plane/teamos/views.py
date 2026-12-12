@@ -9,7 +9,7 @@ from rest_framework.response import Response
 
 from plane.app.views.base import BaseAPIView
 
-from . import audit, invitations, members
+from . import audit, invitations, members, workspace_settings
 from .errors import TeamosError, error_response
 from .permissions import IsWorkspaceMember
 
@@ -116,6 +116,19 @@ class MemberReactivate(WorkspaceEndpoint):
 
     def post(self, request, slug, user_id):
         return Response(members.reactivate(self.access, user_id, request), status=status.HTTP_200_OK)
+
+
+class SettingsEndpoint(WorkspaceEndpoint):
+    """GET, PATCH /api/teamos/workspaces/<slug>/settings/: the workspace's own settings, each with its value,
+    default, label and limits, and the company's word for a level (workspace_settings.py). Every member reads
+    them; an admin of the workspace or a role that may manage the company set-up changes them, and each change is
+    written to the audit trail."""
+
+    def get(self, request, slug):
+        return Response(workspace_settings.listing(self.access), status=status.HTTP_200_OK)
+
+    def patch(self, request, slug):
+        return Response(workspace_settings.change(self.access, request.data), status=status.HTTP_200_OK)
 
 
 class NoSuchEndpoint(TeamosView):

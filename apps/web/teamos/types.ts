@@ -111,10 +111,15 @@ export type TTeamosRole = {
 };
 
 /** GET /api/teamos/workspaces/<slug>/structure/: levels top first, departments and roles by name. */
+/** The company's word for a step of the ladder, from its settings ("Level" when it set none). */
+export type TTeamosTerms = { level: string; levels: string };
+
 export type TTeamosStructure = {
   can_edit: boolean;
   /** The instance admin or a workspace admin: may give people a role, not change the structure. */
   can_assign: boolean;
+  /** What the company calls a level: the Structure page's labels use it. */
+  terms: TTeamosTerms;
   /** Why the signed-in person may not change it, or null when they may. */
   edit_refusal: string | null;
   levels: TTeamosLevel[];

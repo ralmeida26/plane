@@ -9,7 +9,16 @@ import { Button } from "@makeplane/propel/components/button";
 import { InputField } from "@makeplane/propel/components/input-field";
 import { useTeamosStructure } from "@/teamos/hooks/use-teamos";
 import type { TTeamosLevel, TTeamosStructure } from "@/teamos/types";
-import { NameDialog, RowActions, StructureDialog, StructureTable, cell, plural, useStructureChange } from "./common";
+import {
+  NameDialog,
+  RowActions,
+  StructureDialog,
+  StructureTable,
+  cell,
+  levelWords,
+  plural,
+  useStructureChange,
+} from "./common";
 
 type TDialog = { kind: "add" } | { kind: "ladder" } | { kind: "rename"; level: TTeamosLevel } | null;
 
@@ -26,12 +35,18 @@ export const StructureLevels = observer(function StructureLevels({
   const [dialog, setDialog] = useState<TDialog>(null);
   const [ladder, setLadder] = useState("");
   const { levels, can_edit: canEdit } = structure;
+  const words = levelWords(structure.terms);
 
   const move = (index: number, by: -1 | 1) => {
     const order = levels.map((level) => level.id);
     [order[index], order[index + by]] = [order[index + by], order[index]];
     const level = levels[index];
-    return run("post", "levels/order/", { order }, `Moved the level "${level.name}" ${by < 0 ? "up" : "down"}.`);
+    return run(
+      "post",
+      "levels/order/",
+      { order },
+      `Moved the ${words.level} "${level.name}" ${by < 0 ? "up" : "down"}.`
+    );
   };
 
   return (
@@ -39,10 +54,10 @@ export const StructureLevels = observer(function StructureLevels({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-1">
           <h2 id="structure-levels" className="text-body-md-medium text-primary">
-            Levels
+            {words.Levels}
           </h2>
           <p className="text-body-sm-regular text-secondary">
-            The ladder, top first. A role may only report to a role on a higher level.
+            The ladder, top first. A role may only report to a role on a higher {words.level}.
           </p>
         </div>
         {canEdit && (
@@ -61,13 +76,16 @@ export const StructureLevels = observer(function StructureLevels({
               variant="primary"
               size="sm"
               stretch="auto"
-              label="Add a level"
+              label={`Add ${words.a}`}
               onClick={() => setDialog({ kind: "add" })}
             />
           </div>
         )}
       </div>
-      <StructureTable head={canEdit ? ["Level", "Roles", ""] : ["Level", "Roles"]} empty="No levels yet.">
+      <StructureTable
+        head={canEdit ? [words.Level, "Roles", ""] : [words.Level, "Roles"]}
+        empty={`No ${words.levels} yet.`}
+      >
         {levels.map((level, index) => (
           <tr key={level.id}>
             <td className={cell}>{level.name}</td>
@@ -80,7 +98,7 @@ export const StructureLevels = observer(function StructureLevels({
                     size="sm"
                     stretch="auto"
                     label="Move up"
-                    aria-label={`Move the level ${level.name} up`}
+                    aria-label={`Move the ${words.level} ${level.name} up`}
                     disabled={index === 0}
                     onClick={() => void move(index, -1)}
                   />
@@ -89,7 +107,7 @@ export const StructureLevels = observer(function StructureLevels({
                     size="sm"
                     stretch="auto"
                     label="Move down"
-                    aria-label={`Move the level ${level.name} down`}
+                    aria-label={`Move the ${words.level} ${level.name} down`}
                     disabled={index === levels.length - 1}
                     onClick={() => void move(index, 1)}
                   />
@@ -98,7 +116,7 @@ export const StructureLevels = observer(function StructureLevels({
                     size="sm"
                     stretch="auto"
                     label="Rename"
-                    aria-label={`Rename the level ${level.name}`}
+                    aria-label={`Rename the ${words.level} ${level.name}`}
                     onClick={() => setDialog({ kind: "rename", level })}
                   />
                   <Button
@@ -106,8 +124,10 @@ export const StructureLevels = observer(function StructureLevels({
                     size="sm"
                     stretch="auto"
                     label="Retire"
-                    aria-label={`Retire the level ${level.name}`}
-                    onClick={() => void run("delete", `levels/${level.id}/`, {}, `Retired the level "${level.name}".`)}
+                    aria-label={`Retire the ${words.level} ${level.name}`}
+                    onClick={() =>
+                      void run("delete", `levels/${level.id}/`, {}, `Retired the ${words.level} "${level.name}".`)
+                    }
                   />
                 </RowActions>
               </td>
@@ -118,16 +138,16 @@ export const StructureLevels = observer(function StructureLevels({
 
       <NameDialog
         open={dialog?.kind === "add"}
-        title="Add a level"
-        label="Level name"
-        submitLabel="Add the level"
+        title={`Add ${words.a}`}
+        label={`${words.Level} name`}
+        submitLabel={`Add the ${words.level}`}
         onClose={() => setDialog(null)}
         save={(name) => change(workspaceSlug, "post", "levels/", { name })}
       />
       <NameDialog
         open={dialog?.kind === "rename"}
-        title={dialog?.kind === "rename" ? `Rename the level "${dialog.level.name}"` : ""}
-        label="Level name"
+        title={dialog?.kind === "rename" ? `Rename the ${words.level} "${dialog.level.name}"` : ""}
+        label={`${words.Level} name`}
         initial={dialog?.kind === "rename" ? dialog.level.name : ""}
         onClose={() => setDialog(null)}
         save={(name) =>
@@ -149,8 +169,8 @@ export const StructureLevels = observer(function StructureLevels({
           size="lg"
           orientation="vertical"
           name="ladder"
-          label="Levels, from the top down"
-          description="Separate them with >, for example: Director > Manager > Staff. A level that does not exist yet is added; when the line names every level, the ladder also takes its order."
+          label={`${words.Levels}, from the top down`}
+          description={`Separate them with >, for example: Director > Manager > Staff. ${words.A} that does not exist yet is added; when the line names every ${words.level}, the ladder also takes its order.`}
           value={ladder}
           onChange={(event) => setLadder(event.target.value)}
         />
