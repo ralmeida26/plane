@@ -5,7 +5,7 @@
 
 from django.urls import path, re_path
 
-from .people import PeopleList, PersonDetail, PlannedMove
+from .people import Chart, PeopleList, PersonDetail, PlannedMove
 from .views import AuditEndpoint, MyAccessEndpoint, NoSuchEndpoint, TeamosEndpoint
 from .structure import (
     DepartmentDetail,
@@ -50,6 +50,7 @@ urlpatterns = [
     path("workspaces/<str:slug>/structure/roles/", RoleList.as_view(), name="teamos-roles"),
     path("workspaces/<str:slug>/structure/roles/<uuid:role_id>/", RoleDetail.as_view(), name="teamos-role"),
     # People (people.py)
+    path("workspaces/<str:slug>/chart/", Chart.as_view(), name="teamos-chart"),
     path("workspaces/<str:slug>/people/", PeopleList.as_view(), name="teamos-people"),
     path("workspaces/<str:slug>/people/<uuid:person_id>/", PersonDetail.as_view(), name="teamos-person"),
     path(

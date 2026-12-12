@@ -198,6 +198,38 @@ class People:
             out["invited"] = waiting(self.access.workspace, rm, self.members)
         return out
 
+    def chart(self):
+        """My chart: everyone in the chart today with their manager and level, the departments with their
+        path and who leads them, and the reader's own place (me_id: null when they are not in it today)."""
+        rm = self.rolemap
+        managers = rm.managers()
+        rank = {level_id: level["rank"] for level_id, level in rm.levels.items()}
+        people = []
+        for person in sorted(rm.active.values(), key=by_name):
+            level_id = rm.roles[person["role_id"]]["level_id"]
+            people.append(
+                {
+                    **self.view(person, full=False),
+                    "level": {"id": level_id, "name": rm.level_name(level_id), "rank": rank.get(level_id)},
+                    "manager_id": managers.get(person["id"]),
+                }
+            )
+        return {
+            "today": self.today,
+            "can_edit": self.can_edit,
+            "me_id": self.me_id if self.me_id in rm.active else None,
+            "people": people,
+            "departments": [
+                {
+                    "id": d["id"],
+                    "name": d["name"],
+                    "path": rm.department_path(d["id"]),
+                    "lead_person_id": (rm.department_lead(d["id"]) or {}).get("id"),
+                }
+                for d in sorted(rm.departments.values(), key=lambda d: d["name"].lower())
+            ],
+        }
+
     def profile(self, person):
         rm = self.rolemap
         view = self.view(person)
@@ -617,6 +649,13 @@ class PersonDetail(PeopleEndpoint):
                 after={key: text(value) for key, value in changed.items()},
             )
         return self.answer(person["id"])
+
+
+class Chart(PeopleEndpoint):
+    """GET .../chart/: the org chart of today, for My chart (People.chart). Every member reads it."""
+
+    def get(self, request, slug):
+        return Response(People(self.access).chart(), status=status.HTTP_200_OK)
 
 
 class PlannedMove(PeopleEndpoint):

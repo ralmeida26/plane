@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { TTeamosPeople, TTeamosPersonReview, TTeamosProfile } from "@/teamos/types";
+import type { TTeamosChart, TTeamosPeople, TTeamosPersonReview, TTeamosProfile } from "@/teamos/types";
 import { TeamosAPIService } from "./api.service";
 
 /** The people of a workspace's org chart (apps/api/plane/teamos/people.py). */
@@ -14,6 +14,11 @@ export class TeamosPeopleService extends TeamosAPIService {
 
   async getPeople(workspaceSlug: string): Promise<TTeamosPeople> {
     return this.read<TTeamosPeople>(this.url(workspaceSlug));
+  }
+
+  /** My chart: the chart of today (…/chart/). */
+  async getChart(workspaceSlug: string): Promise<TTeamosChart> {
+    return this.read<TTeamosChart>(`/api/teamos/workspaces/${workspaceSlug}/chart/`);
   }
 
   async getProfile(workspaceSlug: string, personId: string): Promise<TTeamosProfile> {
