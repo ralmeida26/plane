@@ -12,6 +12,7 @@ Read this before changing anything in this repository. It covers what Plane's ow
 6. **Show the real reason for a refusal** on screen, never a generic error.
 7. **No secrets in the repository.** Keep them in env files that git ignores, and put only the variable's name in the example file.
 8. **Tests and docs go in the same pull request** as the change they describe.
+9. **Nothing in the code belongs to one company** ([ADR 0006](docs/adr/0006-shared-with-other-companies.md)). Each company runs its own installation. Its role map, task types, templates, projects, limits and wording are data in its workspace: the code names no company, project identifier (such as `TSK`) or line of work. A feature only some companies need is a module each company turns on.
 
 ## Marking a change to a Plane file
 
