@@ -9,6 +9,7 @@ from rest_framework.response import Response
 
 from plane.app.views.base import BaseAPIView
 
+from . import audit
 from .errors import error_response
 from .permissions import IsWorkspaceMember
 
@@ -45,6 +46,19 @@ class MyAccessEndpoint(WorkspaceEndpoint):
 
     def get(self, request, slug):
         return Response(self.access.as_dict(), status=status.HTTP_200_OK)
+
+
+class AuditEndpoint(WorkspaceEndpoint):
+    """GET /api/teamos/workspaces/<slug>/audit/: the audit trail, newest first, for whoever may edit
+    the org chart. Query: area, entity, from, to, q, before, limit (audit.entries)."""
+
+    def get(self, request, slug):
+        self.access.require("can_edit_chart")
+        rows, next_before = audit.entries(self.access.workspace, request.query_params)
+        return Response(
+            {"entries": [audit.as_dict(row) for row in rows], "next_before": next_before},
+            status=status.HTTP_200_OK,
+        )
 
 
 class NoSuchEndpoint(TeamosView):

@@ -81,6 +81,7 @@ Everything is under `/api/teamos/`. Plane's proxy already sends `/api/*` to the 
 | --- | --- | --- |
 | `GET /api/teamos/` | any signed-in user | `{"name": "TeamOS"}`: shows that TeamOS is installed |
 | `GET /api/teamos/workspaces/<slug>/me/` | an active member of the workspace | What the user may do there (below), so a page shows only what they can use |
+| `GET /api/teamos/workspaces/<slug>/audit/` | whoever may edit the org chart (`can_edit_chart`) | The audit trail, newest first ([Audit trail](#audit-trail)) |
 | Any other address under `/api/teamos/` | any signed-in user | `404` with "There is no TeamOS API at this address.", or, when only the last slash is missing, "Add a slash at the end of the address: …/" |
 
 A view under `/api/teamos/workspaces/<slug>/` extends `WorkspaceEndpoint` (`views.py`): only active members of that workspace get in. Anyone else, and a slug that does not exist, gets `403` with `{"error": "You are not a member of this workspace.", "code": "not_a_member"}`.
@@ -112,6 +113,28 @@ The rules read positions in the chart and the order of the levels, never a name,
 | `sources` | Where each permission comes from: `role`, `level`, `auto`, `admin` or `not_in_chart` |
 | `visible_departments` | The departments whose work and people the user may see; `null` means all |
 | `assignable_departments` | The departments whose members the user may assign work to; `null` means any |
+
+## Audit trail
+
+Every change made through TeamOS writes one `teamos_audit` row (`audit.py`): who made it, the area (`chart`, `tickets`, `settings`, `workspace`, `project`), the action, the kind and id of the thing changed, a one-line summary, and the values before and after.
+
+- **Writing a row.** A view calls `access.record(area, action, entity_type, entity_id, summary, before=…, after=…)`, inside the change's own `transaction.atomic()`, so the row is saved only if the change is. `audit.snapshot(obj, "name", "rank")` gives the values of a row, a foreign key as its id. TeamOS itself (the scheduler, later) calls `audit.record(workspace, None, …)`, and the trail names it "System".
+- **The actor's name is kept** (`actor_name`), as Plane shows it (display name, else first and last name), so the row still reads right after the login is gone.
+- **Values are stored as JSON can hold them:** ids, dates and decimals become text. A summary is cut at 1000 characters.
+- **The time is the clock at each save** (`created_at`), so several rows from one request keep their order.
+
+`GET /api/teamos/workspaces/<slug>/audit/` returns `{"entries": [...], "next_before": …}`, newest first. Each entry has `id`, `at`, `actor` (`id`, `name`), `area`, `action`, `entity_type`, `entity_id`, `summary`, `before` and `after`. Its query:
+
+| Parameter | What it does |
+| --- | --- |
+| `area` | Only this area |
+| `entity` | Only rows about this id |
+| `from`, `to` | Dates (`YYYY-MM-DD`), in the workspace's time zone, both included |
+| `q` | Words that must each be in the summary or the actor's name, in any case |
+| `before` | The `next_before` of the page above: the next page. `next_before` is a UTC time ending in `Z`, and `null` on the last page |
+| `limit` | Rows per page, 1 to 300; 100 when not given |
+
+A bad value is refused with `400` and says which and why, such as "from must be a date (YYYY-MM-DD)." with `fields`. Plane's own history of the work items of the Tasks project each company picks comes with the activity hook.
 
 ## Errors
 
@@ -146,7 +169,7 @@ Every error from `/api/teamos/` has one shape, so a page shows the real reason a
 
 ## Tests
 
-Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company of another kind, an IT support desk. `test_rolemap.py` checks the role map without a database, `test_permissions.py` checks `Access` and the `me` endpoint, and `test_errors.py` checks the error shape, each kind of error and that every rule has its reason. To run only ours:
+Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company of another kind, an IT support desk. `test_rolemap.py` checks the role map without a database, `test_permissions.py` checks `Access` and the `me` endpoint, `test_errors.py` checks the error shape, each kind of error and that every rule has its reason, and `test_audit.py` checks writing the trail and reading it. To run only ours:
 
 ```bash
 docker compose -f docker-compose-test.yml run --rm --build api-tests pytest plane/teamos

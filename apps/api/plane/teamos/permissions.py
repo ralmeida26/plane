@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from django.utils import timezone
 from rest_framework.permissions import BasePermission
 
+from . import audit
 from .errors import TeamosError
 from .plane import ROLE, Workspace, WorkspaceMember
 from .rolemap import PERMISSION_ACTIONS, RoleMap
@@ -71,6 +72,10 @@ class Access:
         if self.person is None:
             return f"You may not {action}: you are not in this workspace's org chart."
         return f"You may not {action}: your role, {self.role['name']}, does not allow it."
+
+    def record(self, area, action, entity_type, entity_id, summary, before=None, after=None):
+        """Write an audit row for a change this user made here (audit.record)."""
+        return audit.record(self.workspace, self.user, area, action, entity_type, entity_id, summary, before, after)
 
     def require(self, permission):
         """Refuse with 403 and the reason unless the user may do it."""
