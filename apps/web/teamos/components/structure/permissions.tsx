@@ -18,6 +18,7 @@ import {
   StructureTable,
   VISIBILITY_SCOPE_LABELS,
   cell,
+  levelWords,
   useStructureChange,
 } from "./common";
 
@@ -58,6 +59,7 @@ export const StructurePermissions = observer(function StructurePermissions({
   const run = useStructureChange(workspaceSlug);
   const [naming, setNaming] = useState<TRow | null>(null);
   const { levels, roles, can_edit: canEdit } = structure;
+  const words = levelWords(structure.terms);
   const departmentName = (id: string) => structure.departments.find((d) => d.id === id)?.name ?? "";
 
   const setting = (item: TRow, key: (typeof COLUMNS)[number]) => {
@@ -66,7 +68,8 @@ export const StructurePermissions = observer(function StructurePermissions({
     const label = `${SETTING_LABELS[key]}: ${item.row.name}`;
     const effective = role ? (
       <span className="text-caption-sm-regular text-tertiary">
-        {inWords(key, role.permissions[key])} · {SOURCE_LABELS[role.sources[key]]}
+        {inWords(key, role.permissions[key])} ·{" "}
+        {role.sources[key] === "level" ? words.level : SOURCE_LABELS[role.sources[key]]}
       </span>
     ) : null;
     const named =
@@ -83,7 +86,7 @@ export const StructurePermissions = observer(function StructurePermissions({
     if (!canEdit) {
       return (
         <div className="flex flex-col gap-0.5">
-          <span>{own === null ? (role ? "As its level" : "Automatic") : inWords(key, own)}</span>
+          <span>{own === null ? (role ? `As its ${words.level}` : "Automatic") : inWords(key, own)}</span>
           {effective}
         </div>
       );
@@ -104,13 +107,13 @@ export const StructurePermissions = observer(function StructurePermissions({
               `${item.kind}/${item.row.id}/`,
               { [key]: choice },
               `${SETTING_LABELS[key]} of "${item.row.name}": ${
-                choice === null ? (role ? "as its level" : "automatic") : inWords(key, choice)
+                choice === null ? (role ? `as its ${words.level}` : "automatic") : inWords(key, choice)
               }.`
             );
           }}
           options={[
-            { value: UNSET, label: role ? "As its level" : "Automatic" },
-            ...Object.entries(choicesOf(key)).map(([value, words]) => ({ value, label: words })),
+            { value: UNSET, label: role ? `As its ${words.level}` : "Automatic" },
+            ...Object.entries(choicesOf(key)).map(([value, text]) => ({ value, label: text })),
           ]}
         />
         {effective}
@@ -126,13 +129,17 @@ export const StructurePermissions = observer(function StructurePermissions({
           Permissions
         </h2>
         <p className="max-w-3xl text-body-sm-regular text-secondary">
-          Each level, and each role under it. A role takes its level&apos;s setting unless it sets its own. Automatic
-          means the role map decides: whoever leads others may assign and reassign in their own department and sees it
-          and the departments below; the top of the chart sees and assigns everywhere; everybody may create tickets and
-          projects; editing the org chart is never automatic. Workspace admins may always do everything.
+          Each {words.level}, and each role under it. A role takes its {words.level}&apos;s setting unless it sets its
+          own. Automatic means the role map decides: whoever leads others may assign and reassign in their own
+          department and sees it and the departments below; the top of the chart sees and assigns everywhere; everybody
+          may create tickets and projects; editing the org chart is never automatic. Workspace admins may always do
+          everything.
         </p>
       </div>
-      <StructureTable head={["Level / role", ...COLUMNS.map((key) => SETTING_LABELS[key])]} empty="No levels yet.">
+      <StructureTable
+        head={[`${words.Level} / role`, ...COLUMNS.map((key) => SETTING_LABELS[key])]}
+        empty={`No ${words.levels} yet.`}
+      >
         {levels.map((level) => (
           <Fragment key={level.id}>
             <tr className="bg-layer-1">
@@ -201,7 +208,7 @@ function NamedDepartmentsDialog({
     >
       <p className="text-body-sm-regular text-secondary">
         The departments, besides their own, whose members the holders may assign work to.
-        {item?.kind === "roles" && " Choose none to use the level's list."}
+        {item?.kind === "roles" && ` Choose none to use the ${levelWords(structure.terms).level}'s list.`}
       </p>
       <div className="flex flex-col gap-2">
         {structure.departments.map((department) => (

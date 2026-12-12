@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import useSWR from "swr";
 import { Tab, Tabs, TabsList, TabsPanel } from "@makeplane/propel/components/tabs";
 import { PageHead } from "@/components/core/page-title";
+import { levelWords } from "@/teamos/components/structure/common";
 import { StructureDepartments } from "@/teamos/components/structure/departments";
 import { StructureLevels } from "@/teamos/components/structure/levels";
 import { StructureLogs } from "@/teamos/components/structure/logs";
@@ -47,6 +48,7 @@ function StructurePage() {
     revalidateOnFocus: false,
   });
   const structure = getStructure(slug);
+  const words = levelWords(structure?.terms);
   const error = getError(slug);
   // An editor with an empty structure starts where it starts: the levels.
   const empty = structure && !structure.levels.length && !structure.roles.length;
@@ -97,7 +99,7 @@ function StructurePage() {
               >
                 <TabsList>
                   {PARTS.map(([value, label]) => (
-                    <Tab key={value} value={value} label={label} />
+                    <Tab key={value} value={value} label={value === "levels" ? words.Levels : label} />
                   ))}
                 </TabsList>
                 <TabsPanel value="roles">
