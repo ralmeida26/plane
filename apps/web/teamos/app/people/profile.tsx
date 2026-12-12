@@ -15,7 +15,9 @@ import { renderFormattedDate } from "@plane/utils";
 import { PageHead } from "@/components/core/page-title";
 import { PersonAvatar, PersonLine, StatusBadge } from "@/teamos/components/people/person-avatar";
 import { PersonDialog } from "@/teamos/components/people/person-dialog";
+import { StructureTable, cell } from "@/teamos/components/structure/common";
 import { useTeamosPeople } from "@/teamos/hooks/use-teamos";
+import { toTeamosError } from "@/teamos/services/api.service";
 import type { TTeamosPersonCard } from "@/teamos/types";
 
 /**
@@ -27,7 +29,7 @@ function ProfilePage() {
   const { workspaceSlug, personId } = useParams();
   const slug = workspaceSlug?.toString() ?? "";
   const id = personId?.toString() ?? "";
-  const { getProfile, getError, fetchProfile, getPeople, fetchPeople } = useTeamosPeople();
+  const { getProfile, getError, fetchProfile, getPeople, fetchPeople, cancelPlannedMove } = useTeamosPeople();
   useSWR(slug && id ? `TEAMOS_PERSON_${id}` : null, () => fetchProfile(slug, id), {
     revalidateIfStale: false,
     revalidateOnFocus: false,
@@ -41,6 +43,7 @@ function ProfilePage() {
   });
   const people = getPeople(slug);
   const [editing, setEditing] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const link = (person: TTeamosPersonCard) => (
     <Link href={`/${slug}/teamos/people/${person.id}/`} className="hover:underline">
       {person.full_name}
@@ -64,15 +67,28 @@ function ProfilePage() {
     );
   }
 
-  const { person } = profile;
+  const { person, planned_move: planned, history } = profile;
+  const day = (date: string) => renderFormattedDate(date) ?? date;
+  const cancel = async () => {
+    setCancelling(true);
+    try {
+      await cancelPlannedMove(slug, person.id);
+      setToast({ type: "success", title: `Cancelled the planned role change of ${person.full_name}.` });
+    } catch (failure) {
+      setToast({ type: "error", title: "Not cancelled", message: toTeamosError(failure).message });
+    } finally {
+      setCancelling(false);
+    }
+  };
   const facts: [string, ReactNode][] = [
     ["Role", person.role?.name ?? "—"],
     ["Level", person.level?.name ?? "—"],
     ["Department", profile.department_path.length ? profile.department_path.join(" › ") : "—"],
     ["Reports to", person.reporting_role?.name ?? "No one: the top of the chart"],
     ["Manager", person.manager ? link(person.manager) : "No one"],
-    ["Start date", renderFormattedDate(person.start_date) ?? person.start_date],
+    ["Start date", day(person.start_date)],
   ];
+  if (person.end_date) facts.push([person.status === "left" ? "Left on" : "Leaves on", day(person.end_date)]);
   if (person.email) facts.push(["Email", person.email]);
   facts.push(["Plane account", person.login ?? "Not linked"]);
 
@@ -105,6 +121,27 @@ function ProfilePage() {
             />
           )}
         </div>
+        {planned && (
+          <div
+            role="status"
+            className="flex max-w-2xl flex-wrap items-center justify-between gap-3 rounded-md border border-subtle bg-layer-1 px-3 py-2"
+          >
+            <p className="text-body-sm-regular text-primary">
+              Planned: moves to {planned.role_name ?? "a new role"}
+              {planned.department_name ? ` in ${planned.department_name}` : ""} on {day(planned.effective_date)}.
+            </p>
+            {profile.can_edit && (
+              <Button
+                variant="secondary"
+                size="sm"
+                stretch="auto"
+                label="Cancel the planned change"
+                loading={cancelling}
+                onClick={() => void cancel()}
+              />
+            )}
+          </div>
+        )}
         <section aria-labelledby="profile-place" className="flex max-w-2xl flex-col gap-3">
           <h2 id="profile-place" className="text-body-md-medium text-primary">
             In the chart
@@ -134,6 +171,28 @@ function ProfilePage() {
             people={profile.team}
           />
         </div>
+        {history && (
+          <section aria-labelledby="profile-history" className="flex max-w-4xl flex-col gap-3">
+            <h2 id="profile-history" className="text-body-md-medium text-primary">
+              History
+            </h2>
+            <StructureTable head={["Date", "Change", "Role", "Department", "Changed by"]} empty="No history yet.">
+              {history.map((entry) => (
+                <tr key={entry.id} className={entry.state === "cancelled" ? "text-tertiary" : undefined}>
+                  <td className={cell}>{day(entry.effective_date)}</td>
+                  <td className={cell}>
+                    {entry.change}
+                    {entry.state === "planned" && " (planned)"}
+                    {entry.state === "cancelled" && " (cancelled)"}
+                  </td>
+                  <td className={cell}>{entry.role_name ?? "—"}</td>
+                  <td className={cell}>{entry.department_name ?? "—"}</td>
+                  <td className={cell}>{entry.changed_by}</td>
+                </tr>
+              ))}
+            </StructureTable>
+          </section>
+        )}
       </div>
       {people && (
         <PersonDialog

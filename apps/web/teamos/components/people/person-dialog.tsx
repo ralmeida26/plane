@@ -26,7 +26,17 @@ import type { TTeamosPeople, TTeamosPerson, TTeamosPersonReview, TTeamosProfile 
 /** "Reports to": as the role map says, unless the person has their own reporting role. */
 const MAP = "map";
 
-type TForm = { userId: string | null; name: string; roleId: string | null; reportsTo: string; startDate: string };
+type TForm = {
+  userId: string | null;
+  name: string;
+  roleId: string | null;
+  reportsTo: string;
+  startDate: string;
+  /** Changing: the day a new role takes effect; a later day keeps it as a planned change. */
+  effectiveDate: string;
+  /** Changing: the first day they are no longer in the chart; "" while they stay. */
+  endDate: string;
+};
 
 type TPersonDialogProps = {
   workspaceSlug: string;
@@ -47,7 +57,15 @@ export function PersonDialog({ workspaceSlug, people, person, open, onClose, onS
   const { review: reviewChange, save } = useTeamosPeople();
   const roles = people.roles ?? [];
   const candidates = people.can_be_added ?? [];
-  const blank: TForm = { userId: null, name: "", roleId: null, reportsTo: MAP, startDate: people.today };
+  const blank: TForm = {
+    userId: null,
+    name: "",
+    roleId: null,
+    reportsTo: MAP,
+    startDate: people.today,
+    effectiveDate: people.today,
+    endDate: "",
+  };
   const [form, setForm] = useState<TForm>(blank);
   const [review, setReview] = useState<TTeamosPersonReview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +83,8 @@ export function PersonDialog({ workspaceSlug, people, person, open, onClose, onS
             roleId: person.role?.id ?? null,
             reportsTo: person.reports_to_role_id ?? MAP,
             startDate: person.start_date,
+            effectiveDate: people.today,
+            endDate: person.end_date ?? "",
           }
         : blank
     );
@@ -77,10 +97,12 @@ export function PersonDialog({ workspaceSlug, people, person, open, onClose, onS
   const role = roles.find((r) => r.id === form.roleId);
   const roleMapsTo = roles.find((r) => r.id === role?.reports_to_role_id);
   const above = role ? roles.filter((r) => r.level.rank < role.level.rank) : [];
+  const reportsTo = form.reportsTo === MAP ? null : form.reportsTo;
+  const moving = !!person && (form.roleId !== (person.role?.id ?? null) || reportsTo !== person.reports_to_role_id);
+  const endChanged = !!person && form.endDate !== (person.end_date ?? "");
 
   /** The request: for a change, only what differs from the person as they are. */
   const body = (): Record<string, unknown> => {
-    const reportsTo = form.reportsTo === MAP ? null : form.reportsTo;
     if (!person) {
       return {
         user_id: form.userId,
@@ -95,13 +117,16 @@ export function PersonDialog({ workspaceSlug, people, person, open, onClose, onS
     if (form.roleId !== (person.role?.id ?? null)) out.role_id = form.roleId;
     if (reportsTo !== person.reports_to_role_id || out.role_id) out.reports_to_role_id = reportsTo;
     if (form.startDate !== person.start_date) out.start_date = form.startDate;
+    if (moving) out.effective_date = form.effectiveDate;
+    if (endChanged) out.end_date = form.endDate || null;
     return out;
   };
 
   const check = () => {
     if (!person && !form.userId) throw new Error("Choose who to add.");
     if (!form.name.trim()) throw new Error("Type a name for the person.");
-    if (!form.roleId) throw new Error("Choose the person's role.");
+    // Someone whose role was retired after they left keeps no role until they are given one.
+    if (!form.roleId && (!person || person.role)) throw new Error("Choose the person's role.");
     if (!form.startDate) throw new Error("Choose the person's start date.");
   };
 
@@ -150,7 +175,7 @@ export function PersonDialog({ workspaceSlug, people, person, open, onClose, onS
             <DialogBody tabIndex={0}>
               <div className="flex flex-col gap-4">
                 {review ? (
-                  <Review review={review} startDate={form.startDate} adding={!person} />
+                  <Review review={review} startDate={form.startDate} adding={!person} endChanged={endChanged} />
                 ) : (
                   <>
                     {!person &&
@@ -215,6 +240,31 @@ export function PersonDialog({ workspaceSlug, people, person, open, onClose, onS
                       value={form.startDate}
                       onChange={(event) => set({ startDate: event.target.value })}
                     />
+                    {moving && (
+                      <InputField
+                        size="lg"
+                        orientation="vertical"
+                        name="effective_date"
+                        type="date"
+                        label="Effective date"
+                        description="The day the new role starts. A later day is kept as a planned change, made on that day."
+                        required
+                        value={form.effectiveDate}
+                        onChange={(event) => set({ effectiveDate: event.target.value })}
+                      />
+                    )}
+                    {person && (
+                      <InputField
+                        size="lg"
+                        orientation="vertical"
+                        name="end_date"
+                        type="date"
+                        label="Leaves on"
+                        description="The first day they are no longer in the chart. Leave it empty while they stay; empty it to withdraw the date, or to bring back someone who has left."
+                        value={form.endDate}
+                        onChange={(event) => set({ endDate: event.target.value })}
+                      />
+                    )}
                   </>
                 )}
                 {error && (
@@ -247,21 +297,31 @@ export function PersonDialog({ workspaceSlug, people, person, open, onClose, onS
   );
 }
 
-/** The review step: where the person lands, and who their manager will be. */
-function Review({ review, startDate, adding }: { review: TTeamosPersonReview; startDate: string; adding: boolean }) {
+/** The review step: where the person lands, who their manager will be, and when. */
+function Review({
+  review,
+  startDate,
+  adding,
+  endChanged,
+}: {
+  review: TTeamosPersonReview;
+  startDate: string;
+  adding: boolean;
+  endChanged: boolean;
+}) {
+  const day = (date: string) => renderFormattedDate(date) ?? date;
   const rows: [string, string][] = [
-    ["Role", review.role.name],
-    ["Level", review.level.name],
+    ["Role", review.role?.name ?? "—"],
+    ["Level", review.level?.name ?? "—"],
     ["Department", review.department ? review.department.path.join(" › ") : "—"],
     ["Reports to", review.reports_to_role?.name ?? "No one"],
     ["Manager", review.manager ? `${review.manager.full_name} (${review.manager.role})` : "No one yet"],
   ];
-  if (adding) {
-    rows.push([
-      "Joins the chart",
-      review.starts_on ? (renderFormattedDate(startDate) ?? startDate) : "Today, once you add them",
-    ]);
-  }
+  if (adding) rows.push(["Joins the chart", review.starts_on ? day(startDate) : "Today, once you add them"]);
+  if (!adding && review.moving && review.effective_date)
+    rows.push(["Takes effect", review.applies_now ? "Now" : `${day(review.effective_date)}, as a planned change`]);
+  if (endChanged)
+    rows.push(["Leaves on", review.end_date ? day(review.end_date) : "No end date: they stay in the chart"]);
   return (
     <div className="flex flex-col gap-3">
       {!adding && !review.moving && (

@@ -31,6 +31,10 @@ export class TeamosPeopleService extends TeamosAPIService {
     return this.send<TTeamosProfile>("post", this.url(workspaceSlug), data);
   }
 
+  async cancelPlannedMove(workspaceSlug: string, personId: string): Promise<TTeamosProfile> {
+    return this.send<TTeamosProfile>("delete", `${this.url(workspaceSlug, personId)}planned-move/`);
+  }
+
   async changePerson(workspaceSlug: string, personId: string, data: object): Promise<TTeamosProfile> {
     return this.send<TTeamosProfile>("patch", this.url(workspaceSlug, personId), data);
   }

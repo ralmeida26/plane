@@ -9,10 +9,16 @@ with ?review=1 checks everything the save would check and answers where the pers
 manager will be, and saves nothing. A save writes its audit row and the person's history row in one
 transaction, and answers with the person's profile.
 
+A move dated after today is kept as a planned move, and the scheduled job "apply planned moves" (jobs.py)
+makes it on its day; an end date takes someone out of the chart from that day on, and clearing it brings
+them back. Each is a row of the person's history, which their profile shows to them, to whoever is above
+them in the chart, and to whoever may edit it.
+
 A person is added from the members of the workspace who are not in the chart yet: their Plane login is
 linked to them at once, and their picture is that login's own profile picture in Plane.
 
-Rebuilt from test-plane's org/orgchart.py (the people endpoints) and rolemap.py (preview_person).
+Rebuilt from test-plane's org/orgchart.py (the people endpoints, apply_due_changes and cancel-pending)
+and rolemap.py (preview_person).
 """
 
 import datetime
@@ -22,15 +28,27 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
+from . import audit, jobs
 from .models import Person, PersonHistory, Role
 from .models.org import HistoryKind
 from .permissions import workspace_today
 from .plane import WorkspaceMember
-from .rolemap import RoleMap
+from .rolemap import RoleMap, RuleError
 from .structure import body_of, id_in, invalid, name_in, rule
 from .views import WorkspaceEndpoint
 
 PERSON_NAME_LIMIT = 200
+HISTORY_KINDS = {"join": "Joined", "move": "Role change", "leave": "Leaves", "return": "Returned"}
+# The review of someone whose role has been retired since they left: there is no place to show.
+UNPLACED = {
+    "role": None,
+    "level": None,
+    "department": None,
+    "reports_to_role": None,
+    "default_reports_to_role_id": None,
+    "manager": None,
+    "notes": ["Their role has been retired since they left, so they have no place in the chart."],
+}
 
 
 # ---- Plane's members ----------------------------------------------------------------------------
@@ -85,6 +103,19 @@ class People:
         """Everyone reads who is in the chart today; who is due to start, or has left, only those who
         may edit the chart (and the person themself)."""
         return self.status(person) == "active" or self.can_edit or person["id"] == self.me_id
+
+    def sees_history(self, person):
+        """A person's history and planned move: for them, for whoever is above them in the chart, and
+        for whoever may edit it."""
+        if self.can_edit or person["id"] == self.me_id:
+            return True
+        seen, above = set(), self.manager_of(person)
+        while above and above["id"] not in seen:
+            if above["id"] == self.me_id:
+                return True
+            seen.add(above["id"])
+            above = self.manager_of(above)
+        return False
 
     def manager_of(self, person):
         """Who they report to: today, or on the day they start."""
@@ -156,6 +187,12 @@ class People:
                 for r in roles
             ]
             linked = {p["user_id"] for p in rm.people.values() if p["user_id"]}
+            people_by_id = rm.people
+            out["planned_moves"] = [
+                {**move_view(row), "full_name": people_by_id[row.person_id]["full_name"]}
+                for row in pending_moves(self.access.workspace)
+                if row.person_id in people_by_id
+            ]
             out["can_be_added"] = sorted(
                 (
                     {"user_id": user.id, "name": name_of(user), "email": user.email, "image_url": user.avatar_url}
@@ -177,11 +214,120 @@ class People:
             "department_path": rm.department_path(department_id) if department_id else [],
             "reports": [self.view(p, full=False) for p in sorted(rm.reports_of(person["id"]), key=by_name)],
             "team": [self.view(p, full=False) for p in sorted(team, key=by_name) if p["id"] != person["id"]],
+            **self.history_part(person),
+        }
+
+    def history_part(self, person):
+        if not self.sees_history(person):
+            return {"history": None, "planned_move": None}
+        planned = pending_moves(self.access.workspace).filter(person_id=person["id"]).last()
+        return {
+            "history": history_of(person["id"], self.today),
+            "planned_move": move_view(planned) if planned else None,
         }
 
 
 def by_name(person):
     return (person["full_name"] or "").lower()
+
+
+def current_place(rolemap, person):
+    """The review of where someone is now, or None when their role has been retired. A reporting role of
+    their own that the chart no longer allows is left out, rather than refusing a change that does not
+    touch it."""
+    if person["role_id"] not in rolemap.roles:
+        return None
+    try:
+        return rolemap.preview_person(person["role_id"], person["reports_to_role_id"], person["id"])
+    except RuleError:
+        return rolemap.preview_person(person["role_id"], None, person["id"])
+
+
+def pending_moves(workspace):
+    """The planned moves of a workspace that have not been made or cancelled, by date."""
+    return PersonHistory.objects.filter(
+        workspace=workspace, kind=HistoryKind.MOVE, applied_at__isnull=True, cancelled_at__isnull=True
+    ).order_by("effective_date", "created_at")
+
+
+def move_view(row):
+    return {
+        "id": row.id,
+        "person_id": row.person_id,
+        "role_name": row.role_name,
+        "department_name": row.department_name,
+        "effective_date": row.effective_date,
+    }
+
+
+def history_state(row, today):
+    """cancelled; planned (a move not made yet, or a leaving date still to come); or done."""
+    if row.cancelled_at:
+        return "cancelled"
+    return "planned" if row.applied_at is None or row.effective_date > today else "done"
+
+
+def history_of(person_id, today):
+    rows = PersonHistory.objects.filter(person_id=person_id).select_related("changed_by")
+    return [
+        {
+            "id": row.id,
+            "kind": row.kind,
+            "change": HISTORY_KINDS.get(row.kind, row.kind),
+            "role_name": row.role_name,
+            "department_name": row.department_name,
+            "effective_date": row.effective_date,
+            "state": history_state(row, today),
+            "changed_by": name_of(row.changed_by) if row.changed_by else audit.SYSTEM,
+        }
+        for row in rows.order_by("-effective_date", "-created_at")
+    ]
+
+
+@jobs.job("apply planned moves")
+def apply_planned_moves(workspace, today):
+    """Make the planned moves whose day has come, oldest first. A move to a role that has been retired
+    since, or of someone who has left by then, is cancelled instead, with the reason in the audit trail.
+    Returns how many were made."""
+    made = 0
+    for row in pending_moves(workspace).filter(effective_date__lte=today).select_related("person", "role"):
+        person = row.person
+        reason = None
+        if row.role is None or row.role.retired_at is not None:
+            reason = f'the role "{row.role_name}" has been retired'
+        elif person.end_date is not None and person.end_date <= row.effective_date:
+            reason = f"they left on {person.end_date.isoformat()}"
+        if reason:
+            PersonHistory.objects.filter(id=row.id).update(cancelled_at=timezone.now())
+            audit.record(
+                workspace,
+                None,
+                "chart",
+                "move_cancelled",
+                "person",
+                person.id,
+                f"Cancelled the planned role change of {person.full_name}: {reason}",
+            )
+            continue
+        before = {"role_id": person.role_id, "reports_to_role_id": person.reports_to_role_id}
+        Person.objects.filter(id=person.id).update(
+            role_id=row.role_id, reports_to_role_id=row.reports_to_role_id, updated_at=timezone.now()
+        )
+        PersonHistory.objects.filter(id=row.id).update(applied_at=timezone.now())
+        Role.objects.filter(id=row.role_id, acting_person_id=person.id).update(acting_person=None)
+        audit.record(
+            workspace,
+            None,
+            "chart",
+            "move_applied",
+            "person",
+            person.id,
+            f'Planned role change of {person.full_name} took effect: "{row.role_name}" in "{row.department_name}"',
+            before=before,
+            after={"role_id": row.role_id, "reports_to_role_id": row.reports_to_role_id},
+        )
+        made += 1
+    return made
 
 
 # ---- the views ----------------------------------------------------------------------------------
@@ -205,7 +351,7 @@ class PeopleEndpoint(WorkspaceEndpoint):
             reports_to = None
         return preview, reports_to
 
-    def history(self, workspace, person_id, kind, rolemap, role_id, reports_to, effective):
+    def history(self, workspace, person_id, kind, rolemap, role_id, reports_to, effective, applied=True):
         role = rolemap.roles.get(role_id)
         department = rolemap.departments.get(role["department_id"]) if role else None
         PersonHistory.objects.create(
@@ -217,7 +363,7 @@ class PeopleEndpoint(WorkspaceEndpoint):
             role_name=role["name"] if role else None,
             department_name=department["name"] if department else None,
             effective_date=effective,
-            applied_at=timezone.now(),
+            applied_at=timezone.now() if applied else None,
             changed_by=self.access.user,
         )
 
@@ -288,9 +434,9 @@ class PeopleList(PeopleEndpoint):
 
 
 class PersonDetail(PeopleEndpoint):
-    """GET .../people/<id>/: a person's profile. PATCH: change their name, role, reporting role or start
-    date; a new role or reporting role is a move, and applies today. ?review=1 checks it and answers
-    {"review": …}."""
+    """GET .../people/<id>/: a person's profile. PATCH: change their name, start date, role, reporting
+    role (with effective_date: a later date keeps it as a planned move) or end date (null brings them
+    back). ?review=1 checks it and answers {"review": …}."""
 
     def get(self, request, slug, person_id):
         people = People(self.access)
@@ -302,18 +448,23 @@ class PersonDetail(PeopleEndpoint):
     @transaction.atomic
     def patch(self, request, slug, person_id):
         workspace, rolemap = self.editing()
+        today = rolemap.today
         person = self.person(rolemap, person_id)
         body = body_of(request)
         fields, notes = {}, []
         if "full_name" in body:
             fields["full_name"] = name_in(body, "full_name", PERSON_NAME_LIMIT, "person")
+        start = person["start_date"]
         if "start_date" in body:
             start = date_in(body, "start_date")
             if start is None:
                 raise invalid("start_date", "Choose the person's start date.")
-            if person["end_date"] and start > person["end_date"]:
-                raise invalid("start_date", "The start date cannot be after the end date.")
             fields["start_date"] = start
+        end_changed = "end_date" in body
+        end = date_in(body, "end_date") if end_changed else person["end_date"]
+        end_changed = end_changed and end != person["end_date"]
+        if end is not None and end < start:
+            raise invalid("end_date" if end_changed else "start_date", "The end date cannot be before the start date.")
 
         placing = "role_id" in body or "reports_to_role_id" in body
         role_id = id_in(body, "role_id") if "role_id" in body else person["role_id"]
@@ -329,22 +480,74 @@ class PersonDetail(PeopleEndpoint):
         old_role = rolemap.roles.get(person["role_id"])
         if old_role and old_reports_to == old_role["reports_to_role_id"]:
             old_reports_to = None
-        preview = None
-        if placing or is_review(request):
+        if placing:
             preview, reports_to = self.placing(body, rolemap, role_id, reports_to, person["id"])
+        else:
+            preview = current_place(rolemap, person)
+            if preview is None and end_changed and (end is None or end > today):
+                raise invalid(
+                    "role_id",
+                    f"{person['full_name']}'s role has been retired since they left: give them a role to bring "
+                    "them back.",
+                )
         moving = placing and (role_id != person["role_id"] or reports_to != old_reports_to)
+        effective = date_in(body, "effective_date") or today
         if is_review(request):
-            return Response({"review": {**preview, "moving": moving}})
+            return Response(
+                {
+                    "review": {
+                        **(preview or UNPLACED),
+                        "moving": moving,
+                        "effective_date": effective,
+                        "applies_now": effective <= today,
+                        "end_date": end,
+                    }
+                }
+            )
 
         if moving:
-            fields["role_id"], fields["reports_to_role_id"] = role_id, reports_to
-            self.history(workspace, person["id"], HistoryKind.MOVE, rolemap, role_id, reports_to, rolemap.today)
-            moved = f'moved to "{preview["role"]["name"]}" in "{preview["department"]["name"]}"'
-            if preview["manager"]:
-                moved += f", manager {preview['manager']['full_name']}"
-            notes.append(moved)
-            # Someone who now holds the role no longer stands in for it.
-            Role.objects.filter(id=role_id, acting_person_id=person["id"]).update(acting_person=None)
+            role_name, department = preview["role"]["name"], preview["department"]["name"]
+            if effective > today:
+                cancelled = pending_moves(workspace).filter(person_id=person["id"]).update(cancelled_at=timezone.now())
+                self.history(workspace, person["id"], HistoryKind.MOVE, rolemap, role_id, reports_to, effective, False)
+                notes.append(
+                    f'role change to "{role_name}" in "{department}" planned for {effective.isoformat()}'
+                    + ("; the earlier planned change is cancelled" if cancelled else "")
+                )
+            else:
+                fields["role_id"], fields["reports_to_role_id"] = role_id, reports_to
+                self.history(workspace, person["id"], HistoryKind.MOVE, rolemap, role_id, reports_to, effective)
+                moved = f'moved to "{role_name}" in "{department}"'
+                if preview["manager"]:
+                    moved += f", manager {preview['manager']['full_name']}"
+                notes.append(moved)
+                # Someone who now holds the role no longer stands in for it.
+                Role.objects.filter(id=role_id, acting_person_id=person["id"]).update(acting_person=None)
+        if end_changed:
+            fields["end_date"] = end
+            old_end = person["end_date"]
+            returning = old_end is not None and old_end <= today and (end is None or end > today)
+            if old_end is not None and not returning:
+                # A leaving date that had not come yet, or a past one corrected: the earlier one is withdrawn.
+                PersonHistory.objects.filter(
+                    person_id=person["id"], kind=HistoryKind.LEAVE, effective_date=old_end, cancelled_at__isnull=True
+                ).update(cancelled_at=timezone.now())
+            place = (
+                fields.get("role_id", person["role_id"]),
+                fields.get("reports_to_role_id", person["reports_to_role_id"]),
+            )
+            if returning:
+                self.history(workspace, person["id"], HistoryKind.RETURN, rolemap, *place, today)
+            if end is not None:
+                self.history(workspace, person["id"], HistoryKind.LEAVE, rolemap, *place, end)
+            notes.append(f"end date set to {end.isoformat()}" if end else "end date cleared")
+            if end is not None:
+                # A planned move on or after the day they leave would never happen.
+                late = pending_moves(workspace).filter(person_id=person["id"], effective_date__gte=end)
+                if late.update(cancelled_at=timezone.now()):
+                    notes.append("the planned role change after it is cancelled")
+                if end <= today:
+                    Role.objects.filter(acting_person_id=person["id"]).update(acting_person=None)
         if fields.get("full_name") not in (None, person["full_name"]):
             notes.append(f'renamed from "{person["full_name"]}"')
         if fields.get("start_date") not in (None, person["start_date"]):
@@ -353,14 +556,40 @@ class PersonDetail(PeopleEndpoint):
         if changed:
             Person.objects.filter(id=person["id"]).update(**changed, updated_at=timezone.now())
         if notes:
-            text = {key: str(value) if value is not None else None for key, value in changed.items()}
+
+            def text(value):
+                return str(value) if value is not None else None
+
             self.access.record(
                 "chart",
                 "person_changed",
                 "person",
                 person["id"],
                 f"{fields.get('full_name', person['full_name'])}: " + "; ".join(notes),
-                before={key: str(person[key]) if person[key] is not None else None for key in changed},
-                after=text,
+                before={key: text(person[key]) for key in changed},
+                after={key: text(value) for key, value in changed.items()},
             )
+        return self.answer(person["id"])
+
+
+class PlannedMove(PeopleEndpoint):
+    """DELETE .../people/<id>/planned-move/: cancel the person's planned role change."""
+
+    @transaction.atomic
+    def delete(self, request, slug, person_id):
+        workspace, rolemap = self.editing()
+        person = self.person(rolemap, person_id)
+        planned = pending_moves(workspace).filter(person_id=person["id"])
+        planned_row = planned.last()
+        if planned_row is None:
+            raise invalid(None, f"{person['full_name']} has no planned role change to cancel.", "not_found", 404)
+        planned.update(cancelled_at=timezone.now())
+        self.access.record(
+            "chart",
+            "move_cancelled",
+            "person",
+            person["id"],
+            f'Cancelled the planned role change of {person["full_name"]} to "{planned_row.role_name}" '
+            f"on {planned_row.effective_date.isoformat()}",
+        )
         return self.answer(person["id"])
