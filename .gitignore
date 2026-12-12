@@ -117,3 +117,8 @@ packages/i18n/src/types/keys.generated.ts
 
 # Local security notes (not for version control)
 /security/
+
+# TEAMOS: begin (Plane ignores every CLAUDE.md; keep the TeamOS ones in git)
+!teamos/CLAUDE.md
+!apps/**/teamos/CLAUDE.md
+# TEAMOS: end
