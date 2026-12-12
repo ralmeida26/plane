@@ -1,0 +1,148 @@
+{
+  "id": "claims",
+  "name": "Claims company",
+  "about": "An insurance claims company like the one test-plane was built for: a director over a claims department and an HR officer, with one setting on a role.",
+  "levels": [
+    { "name": "Director", "rank": 1 },
+    { "name": "Manager", "rank": 2 },
+    { "name": "Staff", "rank": 3 }
+  ],
+  "departments": [
+    { "name": "Operations", "lead_role": "Operations Director" },
+    { "name": "Claims", "lead_role": "Claims Manager" },
+    { "name": "People" }
+  ],
+  "roles": [
+    { "name": "Operations Director", "department": "Operations", "level": "Director" },
+    { "name": "Claims Manager", "department": "Claims", "level": "Manager", "reports_to": "Operations Director" },
+    { "name": "Claims Handler", "department": "Claims", "level": "Staff", "reports_to": "Claims Manager" },
+    {
+      "name": "HR Officer",
+      "department": "People",
+      "level": "Staff",
+      "reports_to": "Operations Director",
+      "can_edit_chart": true
+    }
+  ],
+  "people": [
+    {
+      "key": "admin",
+      "first_name": "Ada",
+      "last_name": "Admin",
+      "plane_role": "admin",
+      "instance_admin": true,
+      "expect": {
+        "plane_role": "Admin",
+        "chart": "Not in this workspace's org chart",
+        "may": {
+          "Create tickets": ["yes", "as a workspace admin"],
+          "Create projects": ["yes", "as a workspace admin"],
+          "Assign work": ["yes", "as a workspace admin"],
+          "Reassign work": ["yes", "as a workspace admin"],
+          "Edit the org chart": ["yes", "as a workspace admin"]
+        },
+        "sees": "Every department",
+        "assigns": "Anyone, in any department"
+      }
+    },
+    {
+      "key": "director",
+      "first_name": "Dana",
+      "last_name": "Director",
+      "plane_role": "member",
+      "role": "Operations Director",
+      "expect": {
+        "plane_role": "Member",
+        "chart": "Dana Director, Operations Director, Operations",
+        "may": {
+          "Create tickets": ["yes", "from your place in the chart"],
+          "Create projects": ["yes", "from your place in the chart"],
+          "Assign work": ["yes", "from your place in the chart"],
+          "Reassign work": ["yes", "from your place in the chart"],
+          "Edit the org chart": ["no", "from your place in the chart"]
+        },
+        "sees": "Every department",
+        "assigns": "Anyone, in any department"
+      }
+    },
+    {
+      "key": "manager",
+      "first_name": "Max",
+      "last_name": "Manager",
+      "plane_role": "member",
+      "role": "Claims Manager",
+      "expect": {
+        "plane_role": "Member",
+        "chart": "Max Manager, Claims Manager, Claims",
+        "may": {
+          "Create tickets": ["yes", "from your place in the chart"],
+          "Create projects": ["yes", "from your place in the chart"],
+          "Assign work": ["yes", "from your place in the chart"],
+          "Reassign work": ["yes", "from your place in the chart"],
+          "Edit the org chart": ["no", "from your place in the chart"]
+        },
+        "sees": "Your department and the departments below it",
+        "assigns": "The people of your department"
+      }
+    },
+    {
+      "key": "handler",
+      "first_name": "Hana",
+      "last_name": "Handler",
+      "plane_role": "member",
+      "role": "Claims Handler",
+      "expect": {
+        "plane_role": "Member",
+        "chart": "Hana Handler, Claims Handler, Claims",
+        "may": {
+          "Create tickets": ["yes", "from your place in the chart"],
+          "Create projects": ["yes", "from your place in the chart"],
+          "Assign work": ["no", "from your place in the chart"],
+          "Reassign work": ["no", "from your place in the chart"],
+          "Edit the org chart": ["no", "from your place in the chart"]
+        },
+        "sees": "Only your own work",
+        "assigns": "Nobody"
+      }
+    },
+    {
+      "key": "hr",
+      "first_name": "Harper",
+      "last_name": "Hale",
+      "plane_role": "member",
+      "role": "HR Officer",
+      "expect": {
+        "plane_role": "Member",
+        "chart": "Harper Hale, HR Officer, People",
+        "may": {
+          "Create tickets": ["yes", "from your place in the chart"],
+          "Create projects": ["yes", "from your place in the chart"],
+          "Assign work": ["no", "from your place in the chart"],
+          "Reassign work": ["no", "from your place in the chart"],
+          "Edit the org chart": ["yes", "from your role"]
+        },
+        "sees": "Only your own work",
+        "assigns": "Nobody"
+      }
+    },
+    {
+      "key": "outsider",
+      "first_name": "Olly",
+      "last_name": "Outsider",
+      "plane_role": "member",
+      "expect": {
+        "plane_role": "Member",
+        "chart": "Not in this workspace's org chart",
+        "may": {
+          "Create tickets": ["yes", "as someone not in the org chart"],
+          "Create projects": ["yes", "as someone not in the org chart"],
+          "Assign work": ["no", "as someone not in the org chart"],
+          "Reassign work": ["no", "as someone not in the org chart"],
+          "Edit the org chart": ["no", "as someone not in the org chart"]
+        },
+        "sees": "Only your own work",
+        "assigns": "Nobody"
+      }
+    }
+  ]
+}

@@ -18,6 +18,10 @@ services:
     image: ${TEAMOS_REGISTRY:-local}/teamos-admin:${TEAMOS_RELEASE:-dev}
   api:
     image: ${TEAMOS_REGISTRY:-local}/teamos-backend:${TEAMOS_RELEASE:-dev}
+    environment:
+      # 1 only on the installation of the end-to-end tests (teamos/e2e/stack.sh): manage.py teamos_scenario
+      # refuses to make workspaces and people anywhere else.
+      TEAMOS_E2E: ${TEAMOS_E2E:-0}
   worker:
     image: ${TEAMOS_REGISTRY:-local}/teamos-backend:${TEAMOS_RELEASE:-dev}
   beat-worker:

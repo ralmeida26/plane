@@ -1,0 +1,75 @@
+# TeamOS end-to-end scenarios, every night and on demand (teamos/e2e/README.md): build our three images from
+# main, start a throw-away TeamOS installation with them, and run the Playwright scenarios against it, as a
+# member and as an admin, on each company setup in teamos/e2e/companies/. This file is ours, not Plane's.
+# GitHub runs a scheduled workflow on the default branch only.
+name: TeamOS e2e
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teamos-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scenarios:
+    name: Scenarios
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TEAMOS_RELEASE: e2e
+      CI: "1"
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build the three images
+        run: teamos/deploy/build-images.sh e2e
+
+      - name: Start the installation
+        run: teamos/e2e/stack.sh up
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .node-version
+
+      - name: Enable pnpm
+        run: corepack enable pnpm
+
+      - name: Install Playwright
+        working-directory: teamos/e2e
+        run: |
+          pnpm install --ignore-workspace --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+
+      - name: Check the scenarios' types
+        working-directory: teamos/e2e
+        run: pnpm exec tsc --noEmit
+
+      - name: Run the scenarios
+        working-directory: teamos/e2e
+        run: pnpm exec playwright test
+
+      # The report and traces hold the session cookies of the scenarios' people: keys of this run's
+      # installation, which the next step throws away. Kept for 7 days.
+      - name: Keep the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            teamos/e2e/playwright-report/
+            teamos/e2e/test-results/
+          retention-days: 7
+
+      - name: Show the installation's logs
+        if: failure()
+        run: teamos/e2e/stack.sh logs api web admin proxy migrator
+
+      - name: Remove the installation
+        if: always()
+        run: teamos/e2e/stack.sh down

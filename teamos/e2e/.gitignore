@@ -1,0 +1,8 @@
+# The installation's env file (stack.sh makes it with teamos/deploy/setup.sh): passwords and keys.
+.plane.env
+.plane.env.*
+# Plane's Caddyfiles without their rate limit, made by stack.sh.
+.caddy/
+node_modules/
+test-results/
+playwright-report/

@@ -6,10 +6,10 @@ TeamOS's backend is a Django app inside Plane's own backend: `apps/api/plane/tea
 
 Four marked lines in Plane's files:
 
-| Plane file | Line |
-| --- | --- |
-| `apps/api/plane/settings/common.py` | `"plane.teamos"` in `INSTALLED_APPS` |
-| `apps/api/plane/urls.py` | `path("api/teamos/", include("plane.teamos.urls"))`, first in `urlpatterns` so none of Plane's `api/` routes can take our URLs |
+| Plane file                                        | Line                                                                                                                                                                                                              |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/plane/settings/common.py`               | `"plane.teamos"` in `INSTALLED_APPS`                                                                                                                                                                              |
+| `apps/api/plane/urls.py`                          | `path("api/teamos/", include("plane.teamos.urls"))`, first in `urlpatterns` so none of Plane's `api/` routes can take our URLs                                                                                    |
 | `apps/api/plane/bgtasks/issue_activities_task.py` | `from plane.teamos.hooks import activity_saved`, and at the end of `issue_activity`, `activity_saved(type, issue_id, issue_activities_created)` ([Reacting to work item changes](#reacting-to-work-item-changes)) |
 
 The app's label is `teamos`, so a model `Foo` gets the table `teamos_foo` beside Plane's tables. Our migrations live in `apps/api/plane/teamos/migrations/`, are made with Plane's `makemigrations` (which also updates `apps/api/migrations_lockfile.txt`), and touch only `teamos_*` tables. Plane's `makemigrations` rewrites the lockfile whole, so it cannot carry a `TEAMOS:` marker; it is listed in `teamos/ci/unmarked-files.txt`.
@@ -28,21 +28,21 @@ What changed from test-plane's tables:
 - `custom_audit.at` is now `created_at`.
 - Each check and partial unique index of `schema.sql` is a named constraint (`teamos_<table>_..._check`, `..._unique`). A refused write names it in its error.
 
-| Area (file) | Tables |
-| --- | --- |
-| Role map (`org.py`) | `teamos_level`, `teamos_level_assign_department`, `teamos_department`, `teamos_role`, `teamos_role_assign_department`, `teamos_person`, `teamos_person_history`, `teamos_manager_snapshot` |
-| Tasks (`tasks.py`) | `teamos_task_type`, `teamos_task_type_field`, `teamos_intake_template`, `teamos_intake_template_field`, `teamos_intake_template_first_type`, `teamos_task` |
-| Fields (`fields.py`) | `teamos_field`, `teamos_field_option`, `teamos_field_value` |
-| Task flow (`flow.py`) | `teamos_task_type_transition`, `teamos_task_schedule`, `teamos_escalation_step` |
-| Work item templates (`templates.py`) | `teamos_work_item_template`, `teamos_work_item_template_field`, `teamos_work_item_template_label`, `teamos_work_item_template_assignee`, `teamos_work_item_template_assignee_role` |
-| Audit, settings, notifications (`activity.py`) | `teamos_audit`, `teamos_setting`, `teamos_saved_filter`, `teamos_notification`, `teamos_notification_pref` |
+| Area (file)                                    | Tables                                                                                                                                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Role map (`org.py`)                            | `teamos_level`, `teamos_level_assign_department`, `teamos_department`, `teamos_role`, `teamos_role_assign_department`, `teamos_person`, `teamos_person_history`, `teamos_manager_snapshot` |
+| Tasks (`tasks.py`)                             | `teamos_task_type`, `teamos_task_type_field`, `teamos_intake_template`, `teamos_intake_template_field`, `teamos_intake_template_first_type`, `teamos_task`                                 |
+| Fields (`fields.py`)                           | `teamos_field`, `teamos_field_option`, `teamos_field_value`                                                                                                                                |
+| Task flow (`flow.py`)                          | `teamos_task_type_transition`, `teamos_task_schedule`, `teamos_escalation_step`                                                                                                            |
+| Work item templates (`templates.py`)           | `teamos_work_item_template`, `teamos_work_item_template_field`, `teamos_work_item_template_label`, `teamos_work_item_template_assignee`, `teamos_work_item_template_assignee_role`         |
+| Audit, settings, notifications (`activity.py`) | `teamos_audit`, `teamos_setting`, `teamos_saved_filter`, `teamos_notification`, `teamos_notification_pref`                                                                                 |
 
 The join tables that replace id lists:
 
-| Was | Now |
-| --- | --- |
-| `custom_level.assign_departments`, `custom_role.assign_departments` | `teamos_level_assign_department`, `teamos_role_assign_department` |
-| `custom_intake_template.first_type_ids` | `teamos_intake_template_first_type`, with a `position` for the order |
+| Was                                                                        | Now                                                                                                                |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `custom_level.assign_departments`, `custom_role.assign_departments`        | `teamos_level_assign_department`, `teamos_role_assign_department`                                                  |
+| `custom_intake_template.first_type_ids`                                    | `teamos_intake_template_first_type`, with a `position` for the order                                               |
 | `custom_work_item_template.label_ids`, `assignee_ids`, `assignee_role_ids` | `teamos_work_item_template_label`, `teamos_work_item_template_assignee`, `teamos_work_item_template_assignee_role` |
 
 Not carried over:
@@ -55,12 +55,12 @@ Not carried over:
 
 test-plane's tasks and templates followed one company's process. Migration `0002` replaces each of those parts with rows a company sets:
 
-| test-plane had | TeamOS has |
-| --- | --- |
+| test-plane had                                                                                                                                                                            | TeamOS has                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Three field lists in JSON: `custom_intake_template.fields`, `custom_work_item_template.fields`, and the values in `custom_task.intake_data` or as `Label: value` lines in the description | One field list per workspace, `teamos_field` (with `teamos_field_option` for a choice field). Task types, intake templates and work item templates each name the fields they ask for, with `required` and `position` (`teamos_task_type_field`, `teamos_intake_template_field`, `teamos_work_item_template_field`). A value is a `teamos_field_value` row on the work item, in the column for its type (`value_text`, `value_number`, `value_date`, `value_option`, `value_user`, `value_bool`), so it can be searched and sorted. |
-| `custom_task_type.next_type`: one type follows another | `teamos_task_type_transition`: when a task is completed (or cancelled), a task of each matching transition's type is made, so a flow can branch. `when_option` limits a transition to tasks whose choice field has that option. A task names its `previous_issue` and the `transition` that made it, and the same transition never makes a second task after the same one. |
-| `custom_task_type.recurrence`: `weekly` or `monthly` | `teamos_task_schedule`: every `interval` days, weeks, months or years from `starts_on`, weekly on chosen `weekdays` (0 Monday to 6 Sunday), monthly on a `month_day` (-1 the last). A task made by a schedule names it and its date (`scheduled_for`), one task per date. |
-| The `escalation_days` setting: the team lead after N working days overdue, the role above after 2N | `teamos_escalation_step`: steps in order of `position`, each after a number of working days overdue, to the team lead, the role above, or a named role, and optionally a new priority. A task type can have its own steps; the workspace's apply to the others. `teamos_task.escalation_level` is the position of the last step taken. |
+| `custom_task_type.next_type`: one type follows another                                                                                                                                    | `teamos_task_type_transition`: when a task is completed (or cancelled), a task of each matching transition's type is made, so a flow can branch. `when_option` limits a transition to tasks whose choice field has that option. A task names its `previous_issue` and the `transition` that made it, and the same transition never makes a second task after the same one.                                                                                                                                                         |
+| `custom_task_type.recurrence`: `weekly` or `monthly`                                                                                                                                      | `teamos_task_schedule`: every `interval` days, weeks, months or years from `starts_on`, weekly on chosen `weekdays` (0 Monday to 6 Sunday), monthly on a `month_day` (-1 the last). A task made by a schedule names it and its date (`scheduled_for`), one task per date.                                                                                                                                                                                                                                                          |
+| The `escalation_days` setting: the team lead after N working days overdue, the role above after 2N                                                                                        | `teamos_escalation_step`: steps in order of `position`, each after a number of working days overdue, to the team lead, the role above, or a named role, and optionally a new priority. A task type can have its own steps; the workspace's apply to the others. `teamos_task.escalation_level` is the position of the last step taken.                                                                                                                                                                                             |
 
 The rules that read these rows come with the features in phase 4. The database already refuses rows that could not run: a weekly schedule with no weekdays, a type that follows itself with no condition, a role step with no role, a value in two columns.
 
@@ -78,12 +78,12 @@ A link from one of our tables to one of Plane's has `related_name="+"`:
 
 Everything is under `/api/teamos/`. Plane's proxy already sends `/api/*` to the `api` container, so nothing changes in the proxy. Our views extend `TeamosView` (`views.py`), which extends Plane's `BaseAPIView`: a request needs Plane's own session, the one the web app signs in with, and a request without one gets `401`. Every error comes back in one shape ([Errors](#errors)).
 
-| Method and path | Who | Returns |
-| --- | --- | --- |
-| `GET /api/teamos/` | any signed-in user | `{"name": "TeamOS"}`: shows that TeamOS is installed |
-| `GET /api/teamos/workspaces/<slug>/me/` | an active member of the workspace | What the user may do there (below), so a page shows only what they can use |
-| `GET /api/teamos/workspaces/<slug>/audit/` | whoever may edit the org chart (`can_edit_chart`) | The audit trail, newest first ([Audit trail](#audit-trail)) |
-| Any other address under `/api/teamos/` | any signed-in user | `404` with "There is no TeamOS API at this address.", or, when only the last slash is missing, "Add a slash at the end of the address: …/" |
+| Method and path                            | Who                                               | Returns                                                                                                                                    |
+| ------------------------------------------ | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/teamos/`                         | any signed-in user                                | `{"name": "TeamOS"}`: shows that TeamOS is installed                                                                                       |
+| `GET /api/teamos/workspaces/<slug>/me/`    | an active member of the workspace                 | What the user may do there (below), so a page shows only what they can use                                                                 |
+| `GET /api/teamos/workspaces/<slug>/audit/` | whoever may edit the org chart (`can_edit_chart`) | The audit trail, newest first ([Audit trail](#audit-trail))                                                                                |
+| Any other address under `/api/teamos/`     | any signed-in user                                | `404` with "There is no TeamOS API at this address.", or, when only the last slash is missing, "Add a slash at the end of the address: …/" |
 
 A view under `/api/teamos/workspaces/<slug>/` extends `WorkspaceEndpoint` (`views.py`): only active members of that workspace get in. Anyone else, and a slug that does not exist, gets `403` with `{"error": "You are not a member of this workspace.", "code": "not_a_member"}`.
 
@@ -106,14 +106,14 @@ The rules read positions in the chart and the order of the levels, never a name,
 
 `GET /api/teamos/workspaces/<slug>/me/` returns:
 
-| Key | What it holds |
-| --- | --- |
-| `plane_role` | `admin`, `member` or `guest` |
-| `person` | The user's person in the chart, with `role` and `department`, or `null` |
-| `permissions` | `can_create_tickets`, `can_create_projects`, `can_assign`, `can_reassign`, `can_edit_chart`, `assign_scope`, `assign_departments`, `visibility_scope` |
-| `sources` | Where each permission comes from: `role`, `level`, `auto`, `admin` or `not_in_chart` |
-| `visible_departments` | The departments whose work and people the user may see; `null` means all |
-| `assignable_departments` | The departments whose members the user may assign work to; `null` means any |
+| Key                      | What it holds                                                                                                                                         |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plane_role`             | `admin`, `member` or `guest`                                                                                                                          |
+| `person`                 | The user's person in the chart, with `role` and `department`, or `null`                                                                               |
+| `permissions`            | `can_create_tickets`, `can_create_projects`, `can_assign`, `can_reassign`, `can_edit_chart`, `assign_scope`, `assign_departments`, `visibility_scope` |
+| `sources`                | Where each permission comes from: `role`, `level`, `auto`, `admin` or `not_in_chart`                                                                  |
+| `visible_departments`    | The departments whose work and people the user may see; `null` means all                                                                              |
+| `assignable_departments` | The departments whose members the user may assign work to; `null` means any                                                                           |
 
 ## Audit trail
 
@@ -126,14 +126,14 @@ Every change made through TeamOS writes one `teamos_audit` row (`audit.py`): who
 
 `GET /api/teamos/workspaces/<slug>/audit/` returns `{"entries": [...], "next_before": …}`, newest first. Each entry has `id`, `at`, `actor` (`id`, `name`), `area`, `action`, `entity_type`, `entity_id`, `summary`, `before` and `after`. Its query:
 
-| Parameter | What it does |
-| --- | --- |
-| `area` | Only this area |
-| `entity` | Only rows about this id |
-| `from`, `to` | Dates (`YYYY-MM-DD`), in the workspace's time zone, both included |
-| `q` | Words that must each be in the summary or the actor's name, in any case |
-| `before` | The `next_before` of the page above: the next page. `next_before` is a UTC time ending in `Z`, and `null` on the last page |
-| `limit` | Rows per page, 1 to 300; 100 when not given |
+| Parameter    | What it does                                                                                                               |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `area`       | Only this area                                                                                                             |
+| `entity`     | Only rows about this id                                                                                                    |
+| `from`, `to` | Dates (`YYYY-MM-DD`), in the workspace's time zone, both included                                                          |
+| `q`          | Words that must each be in the summary or the actor's name, in any case                                                    |
+| `before`     | The `next_before` of the page above: the next page. `next_before` is a UTC time ending in `Z`, and `null` on the last page |
+| `limit`      | Rows per page, 1 to 300; 100 when not given                                                                                |
 
 A bad value is refused with `400` and says which and why, such as "from must be a date (YYYY-MM-DD)." with `fields`. test-plane's audit page also showed Plane's own work item history from its `TSK` project; that comes with the activity hook, for the Tasks project each company picks.
 
@@ -157,6 +157,12 @@ TeamOS makes its own changes, in its jobs and its reactions, as one Plane user n
 - **Its notifications are off.** Plane's own signal makes no preference row for a bot, so `system_user()` makes one with everything off. Plane's notification task reads the row of every project member subscribed to a work item, and fails for all of them when one has none.
 - **Found, and repaired, by `system_user()`.** It returns the user and puts back what someone changed: a deleted user is made again, and `is_bot`, `is_active`, the bot type, the unusable password and the notification row are set back. `system_user(workspace)` also makes it an active member of the workspace (Plane's member role), which a job or reaction asks for before it changes anything there. It joins no project: our code writes through Plane's models, not Plane's API, so it needs no project role.
 
+## End-to-end scenarios
+
+`manage.py teamos_scenario setup` (`management/commands/teamos_scenario.py`, with the work in `scenarios.py`) makes what one end-to-end scenario needs, from a JSON document on standard input: a workspace, made as God mode makes one; its people, as Plane users nobody can sign in to with a password, already onboarded, each a member with a Plane role and in the org chart when they have a role there; the org chart (levels, departments, roles, their settings and named departments); for a person marked as one, an instance admin, with the instance's setup done if it was not and Plane's cached `GET /api/instances/` cleared, as God mode's first setup does (otherwise the web app shows "Set up your instance" for up to two hours). It answers, on standard output, a fresh session key for each person (and a God mode one for an instance admin), which the scenario runner puts in the browser ([teamos/e2e/README.md](../e2e/README.md)). All or nothing: a refusal leaves no row.
+
+It refuses, with the reason, unless the api container has `TEAMOS_E2E=1` (only the installation of the end-to-end tests has it: `teamos/e2e/stack.sh`), unless the slug starts with `e2e-` and every address ends with `@e2e.teamos.invalid`, when the slug or an address is taken, when no person is the workspace admin, and when the company names a level, a department or a role it does not define.
+
 ## Background jobs
 
 TeamOS runs its scheduled jobs in Plane's own Celery worker (`jobs.py`, `tasks.py`). They replace test-plane's scheduler thread inside `org-api` (`org/rules.py`), so there is no thread and no container of our own.
@@ -172,7 +178,7 @@ TeamOS runs its scheduled jobs in Plane's own Celery worker (`jobs.py`, `tasks.p
 Every error from `/api/teamos/` has one shape, so a page shows the real reason as it is (CONTRIBUTING.md, rule 6). `TeamosView.handle_exception` builds it with `errors.py`:
 
 ```json
-{"error": "A level with this name already exists.", "code": "conflict", "rule": "teamos_level_name_unique"}
+{ "error": "A level with this name already exists.", "code": "conflict", "rule": "teamos_level_name_unique" }
 ```
 
 - `error`: the reason, in words the person can act on. Always there.
@@ -180,27 +186,27 @@ Every error from `/api/teamos/` has one shape, so a page shows the real reason a
 - `fields`: for an input error, `{field: reason}` for each field.
 - `rule`: for a refusal by a database rule, the constraint's name.
 
-| What went wrong | Status | `code` | `error` |
-| --- | --- | --- | --- |
-| A view raised `TeamosError(message, code=…, status=…)` | as given, else `400` | as given, else `invalid` | the message; any other keyword is added to the body |
-| Not signed in | `401`, as Plane's own handler | `not_authenticated` | "Sign in to Plane first." |
-| Not an active member of the workspace | `403` | `not_a_member` | "You are not a member of this workspace." |
-| `access.require()` refused | `403` | `not_allowed` | "You may not assign work: your role, Handler, does not allow it." |
-| A DRF or Django validation error | `400` | `invalid` | "name: This field is required.", with `fields` |
-| A unique rule | `409` | `conflict` | the rule's reason, with `rule` |
-| A check rule | `400` | `invalid` | the rule's reason, with `rule` |
-| A required column left empty | `400` | `invalid` | "<column> is required." |
-| A reference to a row that does not exist | `400` | `invalid` | "It refers to a department that does not exist." |
-| A delete that `RESTRICT` or `PROTECT` stops | `409` | `in_use` | "It cannot be deleted while 2 task type fields still use it." |
-| `Model.DoesNotExist` | `404` | `not_found` | "This role does not exist, or it has been deleted." |
-| Any other DRF error | its own | DRF's code | DRF's message; "Not found." and the generic permission message get plain words |
-| Anything else | `500` | `server_error` | "TeamOS could not finish this because of an unexpected error (KeyError). It has been logged." The exception goes to Plane's `plane.exception` log; its text is not shown |
+| What went wrong                                        | Status                        | `code`                   | `error`                                                                                                                                                                  |
+| ------------------------------------------------------ | ----------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A view raised `TeamosError(message, code=…, status=…)` | as given, else `400`          | as given, else `invalid` | the message; any other keyword is added to the body                                                                                                                      |
+| Not signed in                                          | `401`, as Plane's own handler | `not_authenticated`      | "Sign in to Plane first."                                                                                                                                                |
+| Not an active member of the workspace                  | `403`                         | `not_a_member`           | "You are not a member of this workspace."                                                                                                                                |
+| `access.require()` refused                             | `403`                         | `not_allowed`            | "You may not assign work: your role, Handler, does not allow it."                                                                                                        |
+| A DRF or Django validation error                       | `400`                         | `invalid`                | "name: This field is required.", with `fields`                                                                                                                           |
+| A unique rule                                          | `409`                         | `conflict`               | the rule's reason, with `rule`                                                                                                                                           |
+| A check rule                                           | `400`                         | `invalid`                | the rule's reason, with `rule`                                                                                                                                           |
+| A required column left empty                           | `400`                         | `invalid`                | "<column> is required."                                                                                                                                                  |
+| A reference to a row that does not exist               | `400`                         | `invalid`                | "It refers to a department that does not exist."                                                                                                                         |
+| A delete that `RESTRICT` or `PROTECT` stops            | `409`                         | `in_use`                 | "It cannot be deleted while 2 task type fields still use it."                                                                                                            |
+| `Model.DoesNotExist`                                   | `404`                         | `not_found`              | "This role does not exist, or it has been deleted."                                                                                                                      |
+| Any other DRF error                                    | its own                       | DRF's code               | DRF's message; "Not found." and the generic permission message get plain words                                                                                           |
+| Anything else                                          | `500`                         | `server_error`           | "TeamOS could not finish this because of an unexpected error (KeyError). It has been logged." The exception goes to Plane's `plane.exception` log; its text is not shown |
 
-**Each rule's reason is written next to the rule**, as its `violation_error_message` in the models, so Django's own model validation shows the same words. `one_of()` writes it for a choice ("assign_scope must be one of: own, named, any."). Postgres's own check on a positive number column (`<table>_<column>_check`) reads "Turnaround days cannot be negative.". `test_errors.py` fails when a new rule has no reason of its own.
+**Each rule's reason is written next to the rule**, as its `violation_error_message` in the models, so Django's own model validation shows the same words. `one_of()` writes it for a choice ("assign*scope must be one of: own, named, any."). Postgres's own check on a positive number column (`<table>*<column>\_check`) reads "Turnaround days cannot be negative.". `test_errors.py` fails when a new rule has no reason of its own.
 
 ## Tests
 
-Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`, and `workspace`, whose owner is its admin), so our tests sign in and set up the way Plane's do, and adds `project` and `issue` (a project and a work item in that workspace). Each test runs in a transaction that is rolled back at its end, so it leaves nothing behind; the second database session in `test_jobs.py` only takes a lock. CI's API tests job runs one `pytest` for Plane's tests and ours: `pytest.ini` names no test folder, so pytest finds `plane/teamos/tests` by itself. `test_models.py` checks, in the database, each rule the tables carry over from test-plane: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company unlike test-plane's, an IT support desk. `test_rolemap.py` checks the role map without a database, `test_permissions.py` checks `Access` and the `me` endpoint, `test_errors.py` checks the error shape, each kind of error and that every rule has its reason, `test_audit.py` checks writing the trail and reading it, `test_jobs.py` checks the beat row, that Plane's worker knows the task, and a pass: each job in its own transaction, and one pass per workspace at a time. `test_hooks.py` calls Plane's own `issue_activity` and checks what our task is queued with, that a failure of ours never reaches Plane, and the reactions and their retries. `test_system.py` checks the system user: that `migrate` makes it, that `system_user()` makes it again or repairs it, its membership, that Plane's members API marks it as a bot, and that the hook skips its changes. To run only ours:
+Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`, and `workspace`, whose owner is its admin), so our tests sign in and set up the way Plane's do, and adds `project` and `issue` (a project and a work item in that workspace). Each test runs in a transaction that is rolled back at its end, so it leaves nothing behind; the second database session in `test_jobs.py` only takes a lock. CI's API tests job runs one `pytest` for Plane's tests and ours: `pytest.ini` names no test folder, so pytest finds `plane/teamos/tests` by itself. `test_models.py` checks, in the database, each rule the tables carry over from test-plane: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company unlike test-plane's, an IT support desk. `test_rolemap.py` checks the role map without a database, `test_permissions.py` checks `Access` and the `me` endpoint, `test_errors.py` checks the error shape, each kind of error and that every rule has its reason, `test_audit.py` checks writing the trail and reading it, `test_jobs.py` checks the beat row, that Plane's worker knows the task, and a pass: each job in its own transaction, and one pass per workspace at a time. `test_hooks.py` calls Plane's own `issue_activity` and checks what our task is queued with, that a failure of ours never reaches Plane, and the reactions and their retries. `test_system.py` checks the system user: that `migrate` makes it, that `system_user()` makes it again or repairs it, its membership, that Plane's members API marks it as a bot, and that the hook skips its changes. `test_scenarios.py` checks the setup of an end-to-end scenario: what it makes, that its session keys sign in to the web app and God mode, and each refusal. To run only ours:
 
 ```bash
 docker compose -f docker-compose-test.yml run --rm --build api-tests pytest plane/teamos
