@@ -5,6 +5,8 @@
 
 import type { ITeamosAccessStore } from "./access.store";
 import { TeamosAccessStore } from "./access.store";
+import type { ITeamosStructureStore } from "./structure.store";
+import { TeamosStructureStore } from "./structure.store";
 
 /**
  * The TeamOS stores, one field of Plane's root store (store/root.store.ts, marked lines): Plane makes
@@ -12,8 +14,10 @@ import { TeamosAccessStore } from "./access.store";
  */
 export class TeamosRootStore {
   access: ITeamosAccessStore;
+  structure: ITeamosStructureStore;
 
   constructor() {
     this.access = new TeamosAccessStore();
+    this.structure = new TeamosStructureStore();
   }
 }

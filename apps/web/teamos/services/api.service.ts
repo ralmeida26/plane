@@ -71,4 +71,14 @@ export abstract class TeamosAPIService extends APIService {
       throw toTeamosError(error);
     }
   }
+
+  /** A change: POST, PUT, PATCH or DELETE with a JSON body; the answer, or a TeamosApiError with the reason. */
+  protected async send<T>(method: "post" | "put" | "patch" | "delete", url: string, data: object = {}): Promise<T> {
+    try {
+      const response = method === "delete" ? await this.delete(url, data) : await this[method](url, data);
+      return response.data as T;
+    } catch (error) {
+      throw toTeamosError(error);
+    }
+  }
 }

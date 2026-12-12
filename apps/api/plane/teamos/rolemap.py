@@ -7,8 +7,11 @@ what a person may do.
 RoleMap works on plain dicts, with no database, so it is tested on its own; RoleMap.load reads one
 workspace's rows. Nothing here looks at a name: every rule reads positions in the tree and the order
 of the levels, so it holds for any company's chart (ADR 0006). Ported from test-plane's
-org/rolemap.py; its checks of a change to the chart come with the org chart pages.
+org/rolemap.py, with its checks of a change to the chart (the check_* methods), which the Structure
+endpoints (structure.py) run before they save.
 """
+
+LEVEL_NAME_LIMIT = 120  # the longest name of a level
 
 PERMISSIONS = ("can_create_tickets", "can_create_projects", "can_assign", "can_reassign", "can_edit_chart")
 SCOPES = ("assign_scope", "assign_departments", "visibility_scope")
@@ -42,6 +45,23 @@ NO_PERMISSIONS = {
     "assign_departments": [],
     "visibility_scope": "self",
 }
+
+
+class RuleError(ValueError):
+    """A change that would break the role map. The message says why, to the person making it."""
+
+
+def parse_ladder(line):
+    """'Director > Manager > Staff' (also with →, ->, commas or one name per line) as level names, top
+    first, each once."""
+    text = line.replace("→", ">").replace("->", ">").replace("\n", ">").replace(",", ">")
+    names, seen = [], set()
+    for part in text.split(">"):
+        name = " ".join(part.split())[:LEVEL_NAME_LIMIT]
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            names.append(name)
+    return names
 
 
 class RoleMap:
@@ -107,6 +127,9 @@ class RoleMap:
             person.get("end_date") is None or person["end_date"] > self.today
         )
 
+    def is_upcoming(self, person):
+        return person["start_date"] > self.today
+
     def person_of_user(self, user_id):
         """The person a Plane login is linked to, while they are in the chart."""
         return next((p for p in self.active.values() if p.get("user_id") == user_id), None)
@@ -126,6 +149,10 @@ class RoleMap:
     # ---- the tree of roles ------------------------------------------------------------------
     def children(self, role_id):
         return list(self._children.get(role_id, []))
+
+    def rank(self, role_id):
+        """The rank of a role's level (1 is the top)."""
+        return self.levels[self.roles[role_id]["level_id"]]["rank"]
 
     def roles_below(self, role_id):
         out, stack, seen = [], [role_id], {role_id}
@@ -205,6 +232,19 @@ class RoleMap:
                     stack.append(dept)
         return out
 
+    def department_path(self, department_id):
+        """The names of the departments from the top down to this one."""
+        path, seen = [], set()
+        while department_id in self.departments and department_id not in seen:
+            seen.add(department_id)
+            path.append(self.departments[department_id]["name"])
+            department_id = self.department_parent_id(department_id)
+        return path[::-1]
+
+    def department_members(self, department_id):
+        """The people in the chart today whose role is in this department."""
+        return [p for p in self.active.values() if self.roles[p["role_id"]]["department_id"] == department_id]
+
     def department_lead(self, department_id):
         dept = self.departments.get(department_id)
         return self.resolve_holder(dept.get("lead_role_id")) if dept and dept.get("lead_role_id") else None
@@ -280,3 +320,90 @@ class RoleMap:
         if values["assign_scope"] == "named":
             return own + [d for d in values["assign_departments"] if d in self.departments and d not in own]
         return own
+
+    # ---- checks of a change to the chart ------------------------------------------------------
+    # Each raises RuleError with the reason, before anything is saved (structure.py).
+    def level_name(self, level_id):
+        return self.levels[level_id]["name"]
+
+    def check_reports_to(self, role_id, level_id, reports_to_role_id):
+        """A role reports to one role on a higher level, never to itself or to a role below it."""
+        level = self.levels.get(level_id)
+        if not level:
+            raise RuleError("The level does not exist, or it has been retired.")
+        if reports_to_role_id is None:
+            return
+        above = self.roles.get(reports_to_role_id)
+        if not above:
+            raise RuleError("The role it reports to does not exist, or it has been retired.")
+        if role_id is not None:
+            if reports_to_role_id == role_id:
+                raise RuleError("A role cannot report to itself.")
+            if any(r["id"] == reports_to_role_id for r in self.roles_below(role_id)):
+                raise RuleError(f'A role cannot report to a role below it: "{above["name"]}" reports to it.')
+        if self.rank(above["id"]) >= level["rank"]:
+            raise RuleError(
+                f'A role may only report to a role on a higher level: "{above["name"]}" is on '
+                f'"{self.level_name(above["level_id"])}", which is not above "{level["name"]}".'
+            )
+
+    def check_level_of_role(self, role_id, level_id):
+        """A role that moves to another level must stay above the roles that report to it."""
+        level = self.levels.get(level_id)
+        if not level:
+            raise RuleError("The level does not exist, or it has been retired.")
+        for child in self.children(role_id):
+            if self.rank(child["id"]) <= level["rank"]:
+                raise RuleError(
+                    f'"{child["name"]}" reports to this role and is on "{self.level_name(child["level_id"])}", '
+                    f'which would no longer be below "{level["name"]}".'
+                )
+
+    def check_level_order(self, ordered_level_ids):
+        """A new order of the ladder must name every level once, and keep every role below the role it
+        reports to."""
+        if sorted(map(str, ordered_level_ids)) != sorted(map(str, self.levels)):
+            raise RuleError("The new order must name every level exactly once.")
+        new_rank = {level_id: i + 1 for i, level_id in enumerate(ordered_level_ids)}
+        for role in self.roles.values():
+            above = self.roles.get(role.get("reports_to_role_id"))
+            if above and new_rank[above["level_id"]] >= new_rank[role["level_id"]]:
+                raise RuleError(
+                    f'"{role["name"]}" reports to "{above["name"]}": in this order '
+                    f'"{self.level_name(above["level_id"])}" would no longer be above '
+                    f'"{self.level_name(role["level_id"])}".'
+                )
+
+    def check_retire_role(self, role_id):
+        """A role is retired only once nobody holds it, nobody is due to start in it, and no role
+        reports to it."""
+        holders = self.holders(role_id)
+        if holders:
+            names = ", ".join(p["full_name"] for p in holders[:3])
+            raise RuleError(
+                f"{names} still hold this role, so it cannot be deleted: deactivate it instead (they keep it, and "
+                "nobody new is given it), or move them to another role first."
+            )
+        if any(self.is_upcoming(p) and p["role_id"] == role_id for p in self.people.values()):
+            raise RuleError("Someone is due to start in this role: give them another role first.")
+        children = self.children(role_id)
+        if children:
+            names = ", ".join(f'"{r["name"]}"' for r in children[:3])
+            raise RuleError(f"Other roles still report to this role ({names}): move them under another role first.")
+
+    def check_retire_level(self, level_id):
+        used = [f'"{r["name"]}"' for r in self.roles.values() if r["level_id"] == level_id]
+        if used:
+            raise RuleError(
+                f"{len(used)} {'role is' if len(used) == 1 else 'roles are'} still on this level "
+                f"({', '.join(used[:3])}): move them to another level first."
+            )
+
+    def check_retire_department(self, department_id):
+        used = [f'"{r["name"]}"' for r in self.roles.values() if r["department_id"] == department_id]
+        if used:
+            raise RuleError(
+                f"{len(used)} {'role still belongs' if len(used) == 1 else 'roles still belong'} to this "
+                f"department ({', '.join(used[:3])}): move them, merge the department into another, or retire "
+                "the roles first."
+            )
