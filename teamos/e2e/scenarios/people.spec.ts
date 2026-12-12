@@ -50,8 +50,9 @@ const fact = (page: Page, label: string, scope: Page | Locator = page) =>
     .locator("dd");
 
 /**
- * Each person reads who is in the chart, and only those who may edit it can add someone; a person in
- * the chart opens their own profile, which shows their role, their manager and their own email.
+ * Each person reads who is in the chart, and only those who may edit it can add someone; someone outside
+ * the chart is told so, and an editor finds them under "Parked logins". A person in the chart opens their
+ * own profile, which shows their role, their manager, their own email and their Plane account.
  */
 for (const key of KEYS) {
   test(`People, as ${key}`, async ({ scenario, signedIn }) => {
@@ -63,6 +64,19 @@ for (const key of KEYS) {
     const inChart = scenario.people.filter((p) => p.role).map(fullName);
     await expect(list.locator("tbody tr > :first-child a")).toHaveText(inChart.toSorted((a, b) => a.localeCompare(b)));
     await expect(page.getByRole("button", { name: "Add a person" })).toHaveCount(mayEdit(person) ? 1 : 0);
+    await expect(page.getByRole("status").filter({ hasText: "You are not in the org chart" })).toHaveCount(
+      person.role ? 0 : 1
+    );
+    if (mayEdit(person)) {
+      const parked = page.getByRole("region", { name: "Parked logins" });
+      await Promise.all(
+        scenario.people
+          .filter((p) => !p.role)
+          .map((outside) =>
+            expect(parked.getByRole("button", { name: `Add ${fullName(outside)} to the chart` })).toBeVisible()
+          )
+      );
+    }
     if (!person.role) return;
 
     await list
@@ -75,6 +89,7 @@ for (const key of KEYS) {
     const manager = holder(scenario, reportsTo);
     await expect(fact(page, "Manager")).toHaveText(manager ? fullName(manager) : "No one");
     await expect(fact(page, "Email")).toHaveText(person.email);
+    await expect(fact(page, "Plane account")).toHaveText(fullName(person));
   });
 }
 
@@ -99,7 +114,7 @@ test("People, added and changed by an editor", async ({ scenario, signedIn }) =>
   const list = await openPeople(page, scenario);
   await page.getByRole("button", { name: "Add a person" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a person to the chart" });
-  await dialog.getByRole("combobox", { name: "Member of the workspace" }).click();
+  await dialog.getByRole("combobox", { name: "Who to add" }).click();
   await page.getByRole("option", { name: `${fullName(newcomer)} (${newcomer.email})`, exact: true }).click();
   await expect(dialog.getByLabel("Name in the chart")).toHaveValue(fullName(newcomer));
   await dialog.getByRole("combobox", { name: "Role" }).click();
@@ -198,4 +213,53 @@ test("People, a planned change and an end date, by an editor", async ({ scenario
   await expect(heading).not.toContainText("Leaves ");
   await expect(history).toContainText("Leaves (cancelled)");
   await expect(history).not.toContainText("Returned");
+});
+
+/**
+ * Invite first: a workspace admin invites an address (with Plane's own invitation endpoint, as its
+ * Members settings do), finds it under "Invited, not joined yet" and adds them to the chart before they
+ * join; their login is linked when they do. They start later, so the chart of today stays as it is.
+ */
+test("People, someone invited added before they join", async ({ scenario, signedIn }) => {
+  const admin = scenario.people.find((p) => p.plane_role === "admin");
+  if (!admin) throw new Error(`${scenario.company.id} has no workspace admin.`);
+  const role = roles(scenario).findLast((r) => holder(scenario, r.reports_to));
+  if (!role) throw new Error(`${scenario.company.id} has no role whose manager is in the chart.`);
+  const email = `invited.${scenario.slug}@example.com`;
+  const page = await signedIn(admin.key);
+  await openPeople(page, scenario);
+
+  const sent = await page.evaluate(
+    async ({ slug, address }) =>
+      (
+        await fetch(`/api/workspaces/${slug}/invitations/`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ emails: [{ email: address, role: 15 }] }),
+        })
+      ).status,
+    { slug: scenario.slug, address: email }
+  );
+  expect(sent, "Plane's invitation endpoint").toBeLessThan(300);
+  await page.reload();
+
+  const invitations = page.getByRole("region", { name: "Invited, not joined yet" });
+  await invitations.getByRole("button", { name: `Add ${email} to the chart` }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a person to the chart" });
+  await expect(dialog.getByRole("combobox", { name: "Who to add" })).toContainText(email);
+  await dialog.getByLabel("Name in the chart").fill("Ivy Invited");
+  await dialog.getByRole("combobox", { name: "Role" }).click();
+  await page.getByRole("option", { name: `${role.name} · ${role.department}`, exact: true }).click();
+  await dialog.getByLabel("Start date").fill(inDays(30));
+  await dialog.getByRole("button", { name: "Review" }).click();
+
+  const review = page.getByRole("dialog", { name: "Review: Ivy Invited" });
+  await expect(fact(page, "Email", review)).toHaveText(email);
+  await expect(fact(page, "Login", review)).toHaveText("Linked when they join the workspace");
+  await review.getByRole("button", { name: "Add the person" }).click();
+
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Ivy Invited");
+  await expect(fact(page, "Plane account")).toHaveText(`Linked when ${email} joins the workspace`);
+  await page.getByRole("link", { name: "People", exact: true }).first().click();
+  await expect(invitations).toContainText("Nobody is waiting to join.");
 });

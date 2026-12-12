@@ -160,9 +160,23 @@ export type TTeamosPerson = TTeamosPersonCard & {
   end_date: string | null;
   /** Shown to whoever may edit the chart, and to the person themself; otherwise null. */
   email: string | null;
-  /** The name of their Plane login, when it is linked. */
+  /** The name of their Plane login, when it is linked and a member of the workspace. */
   login: string | null;
+  /**
+   * linked: their login is a member of the workspace; gone: it is no longer one; waiting: the member who
+   * joins with their email is linked to them; none: no login, and none is linked by email.
+   */
+  login_state: TTeamosLoginState;
+  /** For whoever may edit the chart; otherwise null. */
+  user_id: string | null;
+  /** For whoever may edit the chart: false once a login was taken off by hand. */
+  link_by_email: boolean | null;
 };
+
+export type TTeamosLoginState = "linked" | "gone" | "waiting" | "none";
+
+/** An invitation to the workspace that nobody in the chart has the email of. */
+export type TTeamosInvitation = { email: string; sent_at: string };
 
 /** A role as the add and edit forms offer it. */
 export type TTeamosPeopleRole = {
@@ -175,7 +189,7 @@ export type TTeamosPeopleRole = {
   is_active: boolean;
 };
 
-/** A member of the workspace who is not in the chart yet. */
+/** A member of the workspace who is not in the chart yet: a parked login. */
 export type TTeamosCandidate = { user_id: string; name: string; email: string; image_url: string | null };
 
 /** GET …/people/: the people in the chart; roles and can_be_added only for whoever may edit it. */
@@ -183,9 +197,13 @@ export type TTeamosPeople = {
   can_edit: boolean;
   edit_refusal: string | null;
   today: string;
+  /** The reader's own person, in the chart or not yet; null for a login outside it. */
+  me_id: string | null;
   people: TTeamosPerson[];
   roles?: TTeamosPeopleRole[];
   can_be_added?: TTeamosCandidate[];
+  /** For an editor: people invited to the workspace who are not in the chart, newest first. */
+  invited?: TTeamosInvitation[];
   /** For an editor: the role changes waiting for their day. */
   planned_moves?: (TTeamosPlannedMove & { full_name: string })[];
 };
@@ -237,6 +255,9 @@ export type TTeamosPersonReview = {
   notes: string[];
   /** Adding: the day they join the chart, when it is after today. */
   starts_on?: string | null;
+  /** Adding: their email, and the name of the login linked now (null: linked when they join). */
+  email?: string;
+  login?: string | null;
   /** Changing: whether their role or reporting role changes. */
   moving?: boolean;
   /** Changing: the day a move takes effect, and whether that is today (or earlier). */
