@@ -60,7 +60,8 @@ def department_name(access, department_id):
 
 def rows(access, issues):
     """The tasks of an Issue queryset, as dicts: id, key, name, state, open, owner (the latest assignee, as in
-    test-plane), who made it, department, type, deadline, whether it is a parent record or archived."""
+    test-plane), who made it, department, type, priority, dates, parent, origin, whether it is a parent record,
+    moved or archived."""
     issues = list(issues.select_related("state", "project"))
     ids = [issue.id for issue in issues]
     tasks = {task.issue_id: task for task in Task.objects.filter(issue_id__in=ids).select_related("type")}
@@ -87,10 +88,19 @@ def rows(access, issues):
                 "created_by_id": issue.created_by_id,
                 "department_id": department_id,
                 "department_name": department_name(access, department_id),
+                "type_id": task.type_id if task else None,
                 "type_name": task.type.name if task and task.type_id else None,
+                "priority": issue.priority or "none",
+                "start_date": issue.start_date,
                 "deadline": issue.target_date,
+                "parent_id": issue.parent_id,
                 "is_parent": bool(task and task.is_parent),
+                "origin": task.origin if task and task.origin else "plane",
+                # The owner moved to another department; the task waits for the old lead to release it.
+                "moved": bool(task and task.moved_at),
+                "moved_to_department_id": task.moved_to_department_id if task else None,
                 "archived": issue.archived_at is not None,
+                "created_at": issue.created_at,
             }
         )
     return out

@@ -9,7 +9,13 @@ import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
 import { ListItemLink } from "@makeplane/propel/elements/list";
-import { BuildingOutline, HierarchyOutline, MembersOutline, WorkgraphOutline } from "@makeplane/propel/icons";
+import {
+  BuildingOutline,
+  CheckSquareOutline,
+  HierarchyOutline,
+  MembersOutline,
+  WorkgraphOutline,
+} from "@makeplane/propel/icons";
 import { EUserPermissionsLevel } from "@plane/constants";
 import { EUserWorkspaceRoles } from "@plane/types";
 import { joinUrlPath } from "@plane/utils";
@@ -39,6 +45,14 @@ export const TEAMOS_SIDEBAR_ITEMS: TeamosSidebarItem[] = [
     access: EVERYONE,
     icon: <BuildingOutline className="size-4 flex-shrink-0" />,
     exact: true,
+  },
+  {
+    key: "teamos-tasks",
+    label: "Tasks",
+    href: "/teamos/tasks/",
+    access: EVERYONE,
+    icon: <CheckSquareOutline className="size-4 flex-shrink-0" />,
+    exact: false,
   },
   {
     key: "teamos-chart",

@@ -12,7 +12,12 @@ import { BreadcrumbLink } from "@/components/common/breadcrumb-link";
 import { useTeamosPeople } from "@/teamos/hooks/use-teamos";
 
 /** The TeamOS pages under the home, by their address inside the workspace, as the breadcrumb names them. */
-const PAGES: Record<string, string> = { chart: "My chart", people: "People", structure: "Org structure" };
+const PAGES: Record<string, string> = {
+  chart: "My chart",
+  people: "People",
+  structure: "Org structure",
+  tasks: "Tasks",
+};
 
 /**
  * The header above every TeamOS page, built as Plane builds its own workspace page headers: TeamOS, the

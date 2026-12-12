@@ -14,6 +14,7 @@ from plane.db.models import (
     Issue,
     IssueActivity,
     IssueAssignee,
+    IssueComment,
     Label,
     Profile,
     Project,
@@ -43,6 +44,7 @@ __all__ = [
     "InstanceAdmin",
     "IssueActivity",
     "IssueAssignee",
+    "IssueComment",
     "Label",
     "Profile",
     "Project",
@@ -59,6 +61,7 @@ __all__ = [
     "base_host",
     "add_comment",
     "create_work_item",
+    "restore_work_item",
     "update_work_item",
     "get_configuration_value",
     "invalidate_cache_directly",
@@ -262,3 +265,32 @@ def add_comment(actor, issue, comment_html, origin=None):
         origin=origin,
     )
     return serializer.instance
+
+
+def restore_work_item(actor, issue, origin=None):
+    """An archived work item brought back as Plane's own "Restore" does it (IssueArchiveViewSet.unarchive):
+    the activity task first, with the work item as it was, then archived_at cleared."""
+    import json
+
+    from crum import impersonate
+    from django.core.serializers.json import DjangoJSONEncoder
+    from django.utils import timezone
+
+    from plane.app.serializers import IssueSerializer
+    from plane.bgtasks.issue_activities_task import issue_activity
+
+    issue_activity.delay(
+        type="issue.activity.updated",
+        requested_data=json.dumps({"archived_at": None}),
+        actor_id=str(actor.id),
+        issue_id=str(issue.id),
+        project_id=str(issue.project_id),
+        current_instance=json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder),
+        epoch=int(timezone.now().timestamp()),
+        notification=True,
+        origin=origin,
+    )
+    issue.archived_at = None
+    with impersonate(actor):
+        issue.save()
+    return issue

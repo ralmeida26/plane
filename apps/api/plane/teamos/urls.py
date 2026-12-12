@@ -10,7 +10,8 @@ from .intake_templates import IntakeTemplateDetail, IntakeTemplateList
 from .task_types import TaskTypeDetail, TaskTypeList
 from .tasks_project import TasksProjectEndpoint
 from .tickets import BulkReassign, FilterDetail, FilterList, SearchEndpoint
-from .work_tasks import IntakeSubmit, TaskList
+from .task_board import TaskComments, TaskDetail, TaskList, TaskMeta, TaskRelease, TaskRestore, TaskTake
+from .work_tasks import IntakeSubmit
 from .work_item_templates import TemplateDetail, TemplateList
 from .views import (
     AuditEndpoint,
@@ -109,6 +110,13 @@ urlpatterns = [
     path("workspaces/<str:slug>/tasks/project/", TasksProjectEndpoint.as_view(), name="teamos-tasks-project"),
     path("workspaces/<str:slug>/tasks/", TaskList.as_view(), name="teamos-tasks"),
     path("workspaces/<str:slug>/tasks/bulk-reassign/", BulkReassign.as_view(), name="teamos-bulk-reassign"),
+    # What the Tasks page reads and changes (task_board.py)
+    path("workspaces/<str:slug>/tasks/meta/", TaskMeta.as_view(), name="teamos-tasks-meta"),
+    path("workspaces/<str:slug>/tasks/<uuid:task_id>/", TaskDetail.as_view(), name="teamos-task"),
+    path("workspaces/<str:slug>/tasks/<uuid:task_id>/take/", TaskTake.as_view(), name="teamos-task-take"),
+    path("workspaces/<str:slug>/tasks/<uuid:task_id>/release/", TaskRelease.as_view(), name="teamos-task-release"),
+    path("workspaces/<str:slug>/tasks/<uuid:task_id>/comments/", TaskComments.as_view(), name="teamos-task-comments"),
+    path("workspaces/<str:slug>/tasks/<uuid:task_id>/restore/", TaskRestore.as_view(), name="teamos-task-restore"),
     # Ticket search and saved filters (tickets.py)
     path("workspaces/<str:slug>/search/", SearchEndpoint.as_view(), name="teamos-search"),
     path("workspaces/<str:slug>/filters/", FilterList.as_view(), name="teamos-filters"),

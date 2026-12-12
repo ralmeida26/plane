@@ -270,6 +270,10 @@ export type TTeamosErrorBody = {
   code: string;
   rule?: string;
   fields?: Record<string, string>;
+  /** Over the open task limit: the same request with confirm: true goes ahead. */
+  needs_confirm?: boolean;
+  /** Moving a deadline: the same request with a reason goes ahead. */
+  needs_reason?: boolean;
 };
 
 /** A person on My chart: in the chart today. */
@@ -428,4 +432,185 @@ export type TTeamosWorkItemField = {
 export type TTeamosCreateFields = {
   template_id: string | null;
   values: Record<string, string>;
+};
+
+/** A state of the Tasks project, by Plane's state group (apps/api/plane/teamos/task_board.py). */
+export type TTeamosTaskState = {
+  id: string;
+  name: string;
+  group: "backlog" | "unstarted" | "started" | "completed" | "cancelled";
+  color?: string;
+};
+
+/** A task type or an intake template as the Tasks page fills them in. */
+export type TTeamosTaskTypeChoice = {
+  id: string;
+  name: string;
+  description: string | null;
+  default_department_id: string | null;
+  default_priority: string | null;
+  turnaround_days: number | null;
+  fields: TTeamosTemplateField[];
+};
+
+export type TTeamosIntakeChoice = {
+  id: string;
+  name: string;
+  description: string | null;
+  title_pattern: string;
+  fields: TTeamosTemplateField[];
+  first_types: { id: string; name: string }[];
+};
+
+/** Someone in the org chart with a login, as the Tasks page offers them as an owner. */
+export type TTeamosTaskPerson = {
+  person_id: string;
+  user_id: string;
+  name: string;
+  role_name: string;
+  department_id: string;
+  open_tasks: number;
+  in_project: boolean;
+};
+
+/** GET …/tasks/meta/: what the Tasks page needs. */
+export type TTeamosTasksMeta = {
+  ready: boolean;
+  project: { id: string; name: string; identifier: string; missing: string[] } | null;
+  states: TTeamosTaskState[];
+  priorities: string[];
+  open_limit: number;
+  today: string;
+  types: TTeamosTaskTypeChoice[];
+  templates: TTeamosIntakeChoice[];
+  departments: { id: string; name: string; path: string; lead_user_id: string | null }[];
+  people: TTeamosTaskPerson[];
+  me: {
+    user_id: string;
+    person_id: string | null;
+    department_id: string | null;
+    is_admin: boolean;
+    can_create: boolean;
+    can_assign: boolean;
+    can_reassign: boolean;
+    visible_department_ids: string[] | null;
+    assignable_department_ids: string[] | null;
+  };
+};
+
+/** A task in a list (task_scope.rows, with what the caller may do with it). */
+export type TTeamosTaskRow = {
+  id: string;
+  key: string;
+  name: string;
+  state: TTeamosTaskState;
+  open: boolean;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  created_by_id: string | null;
+  department_id: string | null;
+  department_name: string | null;
+  type_id: string | null;
+  type_name: string | null;
+  priority: string;
+  start_date: string | null;
+  deadline: string | null;
+  parent_id: string | null;
+  parent?: { id: string; key: string; name: string; can_open: boolean } | null;
+  is_parent: boolean;
+  origin: string;
+  moved: boolean;
+  archived: boolean;
+  overdue: boolean;
+  can_edit: boolean;
+  can_take: boolean;
+};
+
+export type TTeamosTaskView = "mine" | "team" | "created" | "waiting" | "all";
+
+/** GET …/tasks/?view=: a list, and for the department queue its people. */
+export type TTeamosTaskList = {
+  view: TTeamosTaskView;
+  department_id: string | null;
+  tasks: TTeamosTaskRow[];
+  department?: { id: string; name: string };
+  lead_user_id?: string | null;
+  members?: TTeamosTaskPerson[];
+  can_run_queue?: boolean;
+};
+
+export type TTeamosTaskLink = {
+  id: string;
+  key: string;
+  name: string;
+  state: TTeamosTaskState;
+  owner_name: string | null;
+  deadline: string | null;
+  is_parent: boolean;
+  archived: boolean;
+  can_open: boolean;
+};
+
+/** GET …/tasks/<id>/: one task. */
+export type TTeamosTaskDetail = {
+  task: TTeamosTaskRow & {
+    owner: { user_id: string; name: string } | null;
+    type: { id: string; name: string } | null;
+    department: { id: string; name: string } | null;
+    values: TTeamosWorkItemField[];
+  };
+  description: string;
+  can_edit: boolean;
+  can_take: boolean;
+  can_run_queue: boolean;
+  parent: TTeamosTaskLink | null;
+  tasks: TTeamosTaskLink[];
+  comments: { id: string; text: string; at: string; actor_name: string }[];
+  plane_url: string;
+};
+
+/** What a person sends to make a task (work_tasks.py). */
+export type TTeamosTaskInput = {
+  name: string;
+  description?: string;
+  type_id?: string | null;
+  owner_user_id?: string | null;
+  department_id?: string | null;
+  priority?: string;
+  start_date?: string | null;
+  deadline?: string | null;
+  values?: Record<string, string>;
+  confirm?: boolean;
+};
+
+/** A change from the Tasks page (task_board.change). */
+export type TTeamosTaskChange = Partial<{
+  name: string;
+  description: string;
+  priority: string;
+  start_date: string | null;
+  deadline: string | null;
+  deadline_reason: string;
+  state_id: string;
+  owner_user_id: string | null;
+  handover_note: string;
+  department_id: string;
+  confirm: boolean;
+}>;
+
+/** A person's saved filter (tickets.py): the Tasks page's settings, by name. */
+export type TTeamosSavedFilter = {
+  id: string;
+  name: string;
+  filter: Record<string, string>;
+  pinned: boolean;
+};
+
+/** POST …/tasks/bulk-reassign/: what moved, or with dry_run what would. */
+export type TTeamosBulkReassign = {
+  from_name: string;
+  to_name: string | null;
+  tasks: { id: string; key: string; name: string; state: TTeamosTaskState; department_name: string | null }[];
+  skipped: { id: string; key: string; name: string; reason: string }[];
+  moved: number;
 };

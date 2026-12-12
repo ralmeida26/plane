@@ -21,6 +21,10 @@ export class TeamosApiError extends Error {
   fields: Record<string, string> | undefined;
   /** For a broken database rule: the rule's name. */
   rule: string | undefined;
+  /** Over the open task limit: asked again with confirm: true, it goes ahead. */
+  needsConfirm: boolean;
+  /** Moving a deadline: asked again with a reason, it goes ahead. */
+  needsReason: boolean;
 
   constructor(message: string, code: string, status?: number, body?: Partial<TTeamosErrorBody>) {
     super(message);
@@ -29,6 +33,8 @@ export class TeamosApiError extends Error {
     this.status = status;
     this.fields = body?.fields;
     this.rule = body?.rule;
+    this.needsConfirm = body?.needs_confirm === true;
+    this.needsReason = body?.needs_reason === true;
   }
 }
 
@@ -72,8 +78,8 @@ export abstract class TeamosAPIService extends APIService {
     }
   }
 
-  /** A change: POST, PATCH or DELETE with a JSON body; the answer, or a TeamosApiError with the reason. */
-  protected async send<T>(method: "post" | "patch" | "delete", url: string, data: object = {}): Promise<T> {
+  /** A change: POST, PUT, PATCH or DELETE with a JSON body; the answer, or a TeamosApiError with the reason. */
+  protected async send<T>(method: "post" | "put" | "patch" | "delete", url: string, data: object = {}): Promise<T> {
     try {
       const response = method === "delete" ? await this.delete(url, data) : await this[method](url, data);
       return response.data as T;
