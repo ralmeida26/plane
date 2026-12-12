@@ -21,6 +21,7 @@ import { SettingsSidebarItem } from "@/components/settings/sidebar/item";
 import { SettingsSidebarSectionHeading } from "@/components/settings/sidebar/section-heading";
 // hooks
 import { useUserPermissions } from "@/hooks/store/user";
+import { TeamosProjectSettingsItems } from "@/teamos/components/templates/settings-item"; // TEAMOS: Templates
 // local imports
 import { PROJECT_SETTINGS_ICONS } from "./item-icon";
 
@@ -73,6 +74,7 @@ export const ProjectSettingsSidebarItemCategories = observer(function ProjectSet
                   />
                 );
               })}
+              <TeamosProjectSettingsItems category={category} projectId={projectId} /> {/* TEAMOS: Templates */}
             </List>
           </div>
         );
