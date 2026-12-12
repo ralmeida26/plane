@@ -75,6 +75,8 @@ from plane.utils.order_queryset import order_issue_queryset
 from plane.utils.paginator import GroupedOffsetPaginator, SubGroupedOffsetPaginator
 from plane.utils.timezone_converter import user_timezone_converter
 
+from plane.teamos import work_items as teamos_work_items  # TEAMOS: a work item's template fields
+
 from .. import BaseAPIView, BaseViewSet
 
 
@@ -406,6 +408,12 @@ class IssueViewSet(BaseViewSet):
     def create(self, request, slug, project_id):
         project = Project.objects.get(pk=project_id)
 
+        # TEAMOS: begin (the fields of the work item's template: a value that does not fit is refused)
+        teamos_refusal, teamos_fields = teamos_work_items.check_create(request, project)
+        if teamos_refusal:
+            return teamos_refusal
+        # TEAMOS: end
+
         serializer = IssueCreateSerializer(
             data=request.data,
             context={
@@ -417,6 +425,7 @@ class IssueViewSet(BaseViewSet):
 
         if serializer.is_valid():
             serializer.save()
+            teamos_work_items.store(teamos_fields, serializer.instance)  # TEAMOS: its field values
 
             # Track the issue
             issue_activity.delay(

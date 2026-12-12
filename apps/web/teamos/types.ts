@@ -432,3 +432,22 @@ export type TTeamosTemplateInput = {
   assignee_role_ids: string[];
   fields: { field_id?: string; label?: string; type?: string; options?: string[]; required: boolean }[];
 };
+
+/** A template field of a work item, with its value (apps/api/plane/teamos/work_items.py, field_values.py). */
+export type TTeamosWorkItemField = {
+  field_id: string;
+  key: string;
+  label: string;
+  type: "text" | "number" | "date" | "choice" | "person" | "checkbox";
+  options: { id: string; label: string }[];
+  /** What a form sends back: text, a number or date as text, an option's or a person's id, true or false. */
+  value: string | boolean | null;
+  /** The value as a person reads it; empty when the field has none. */
+  text: string;
+};
+
+/** What Plane's create request carries for a new work item's template fields ("teamos" in its body). */
+export type TTeamosCreateFields = {
+  template_id: string | null;
+  values: Record<string, string>;
+};

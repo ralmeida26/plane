@@ -26,8 +26,9 @@ from rest_framework.response import Response
 from .errors import TeamosError
 from .models import Field, FieldOption, Role, WorkItemTemplate, WorkItemTemplateField
 from .models.base import Priority
-from .plane import ROLE, Label, Project, ProjectMember, State, validate_html_content
+from .plane import ROLE, Label, ProjectMember, State, validate_html_content
 from .views import WorkspaceEndpoint
+from .work_items import project_of, project_role
 
 # The field types a template offers (the model has more, for later rows).
 FIELD_TYPES = {"text": "Text", "number": "Number", "date": "Date", "choice": "Choice"}
@@ -44,23 +45,6 @@ def invalid(field, message, status=400, code="invalid"):
 
 
 # ---- who may do what ----------------------------------------------------------------------------
-def project_of(access, project_id):
-    project = Project.objects.filter(id=project_id, workspace=access.workspace, archived_at__isnull=True).first()
-    if project is None:
-        raise TeamosError(
-            f"There is no such project in the {access.workspace.name} workspace.", code="not_found", status=404
-        )
-    return project
-
-
-def project_role(project, user):
-    return (
-        ProjectMember.objects.filter(project=project, member=user, is_active=True)
-        .values_list("role", flat=True)
-        .first()
-    )
-
-
 def can_read(access, project):
     return access.is_admin or project_role(project, access.user) is not None
 
