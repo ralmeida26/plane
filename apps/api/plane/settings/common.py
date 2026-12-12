@@ -112,6 +112,7 @@ INSTALLED_APPS = [
     "plane.license",
     "plane.api",
     "plane.authentication",
+    "plane.teamos",  # TEAMOS: the company apps' backend (models, API, tasks)
     # Third-party things
     "rest_framework",
     "corsheaders",
