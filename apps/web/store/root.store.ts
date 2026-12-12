@@ -69,6 +69,7 @@ import { ThemeStore } from "./theme.store";
 import type { IUserStore } from "./user";
 import { UserStore } from "./user";
 import type { IWorkspaceRootStore } from "./workspace";
+import { TeamosRootStore } from "@/teamos/store/root.store"; // TEAMOS: our stores, made and reset with Plane's
 
 enableStaticRendering(typeof window === "undefined");
 
@@ -103,6 +104,7 @@ export class CoreRootStore {
   workItemFilters: IWorkItemFilterStore;
   powerK: IPowerKStore;
   timelineStore: ITimelineStore;
+  teamos: TeamosRootStore; // TEAMOS: our stores
 
   constructor() {
     this.router = new RouterStore();
@@ -135,6 +137,7 @@ export class CoreRootStore {
     this.workItemFilters = new WorkItemFilterStore();
     this.powerK = new PowerKStore();
     this.timelineStore = new TimeLineStore(this);
+    this.teamos = new TeamosRootStore(); // TEAMOS: our stores
   }
 
   resetOnSignOut() {
@@ -169,6 +172,7 @@ export class CoreRootStore {
     this.workItemFilters = new WorkItemFilterStore();
     this.powerK = new PowerKStore();
     this.timelineStore = new TimeLineStore(this);
+    this.teamos = new TeamosRootStore(); // TEAMOS: our stores
   }
 }
 
