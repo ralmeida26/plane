@@ -25,7 +25,10 @@ export const teamosRoutes: RouteConfigEntry[] = [
   layout(PLANE_APP, [
     layout(PLANE_WORKSPACE, [
       layout(PLANE_WORKSPACE_PAGES, [
-        layout(`${OURS}/layout.tsx`, [route(":workspaceSlug/teamos", `${OURS}/page.tsx`)]),
+        layout(`${OURS}/layout.tsx`, [
+          route(":workspaceSlug/teamos", `${OURS}/page.tsx`),
+          route(":workspaceSlug/teamos/structure", `${OURS}/structure/page.tsx`),
+        ]),
       ]),
     ]),
   ]),

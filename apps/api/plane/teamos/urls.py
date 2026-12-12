@@ -6,11 +6,48 @@
 from django.urls import path, re_path
 
 from .views import AuditEndpoint, MyAccessEndpoint, NoSuchEndpoint, TeamosEndpoint
+from .structure import (
+    DepartmentDetail,
+    DepartmentList,
+    DepartmentMerge,
+    DepartmentSplit,
+    LevelDetail,
+    LevelLadder,
+    LevelList,
+    LevelOrder,
+    RoleDetail,
+    RoleList,
+    StructureRead,
+)
 
 urlpatterns = [
     path("", TeamosEndpoint.as_view(), name="teamos"),
     path("workspaces/<str:slug>/me/", MyAccessEndpoint.as_view(), name="teamos-me"),
     path("workspaces/<str:slug>/audit/", AuditEndpoint.as_view(), name="teamos-audit"),
+    # Structure: levels, departments, roles and their settings (structure.py).
+    path("workspaces/<str:slug>/structure/", StructureRead.as_view(), name="teamos-structure"),
+    path("workspaces/<str:slug>/structure/levels/", LevelList.as_view(), name="teamos-levels"),
+    path("workspaces/<str:slug>/structure/levels/order/", LevelOrder.as_view(), name="teamos-level-order"),
+    path("workspaces/<str:slug>/structure/levels/ladder/", LevelLadder.as_view(), name="teamos-level-ladder"),
+    path("workspaces/<str:slug>/structure/levels/<uuid:level_id>/", LevelDetail.as_view(), name="teamos-level"),
+    path("workspaces/<str:slug>/structure/departments/", DepartmentList.as_view(), name="teamos-departments"),
+    path(
+        "workspaces/<str:slug>/structure/departments/<uuid:department_id>/",
+        DepartmentDetail.as_view(),
+        name="teamos-department",
+    ),
+    path(
+        "workspaces/<str:slug>/structure/departments/<uuid:department_id>/merge/",
+        DepartmentMerge.as_view(),
+        name="teamos-department-merge",
+    ),
+    path(
+        "workspaces/<str:slug>/structure/departments/<uuid:department_id>/split/",
+        DepartmentSplit.as_view(),
+        name="teamos-department-split",
+    ),
+    path("workspaces/<str:slug>/structure/roles/", RoleList.as_view(), name="teamos-roles"),
+    path("workspaces/<str:slug>/structure/roles/<uuid:role_id>/", RoleDetail.as_view(), name="teamos-role"),
     # Last: any other address under /api/teamos/ gets a 404 in TeamOS's error shape.
     re_path(r"^.*$", NoSuchEndpoint.as_view(), name="teamos-no-such-endpoint"),
 ]
