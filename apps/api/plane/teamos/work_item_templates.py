@@ -25,21 +25,17 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
+from .company_fields import FIELD_TYPES, RELOAD, clean_fields, field_dict, fields_of_workspace, save_field_uses
 from .errors import TeamosError
-from .models import Field, FieldOption, Role, WorkItemTemplate, WorkItemTemplateField
+from .models import Role, WorkItemTemplate, WorkItemTemplateField
 from .models.base import Priority
 from .plane import ROLE, Label, ProjectMember, State, validate_html_content
 from .views import WorkspaceEndpoint
 from .work_items import project_of, project_role
 
-# The field types a template offers (the model has more, for later rows).
-FIELD_TYPES = {"text": "Text", "number": "Number", "date": "Date", "choice": "Choice"}
 NAME_LIMIT, ABOUT_LIMIT, TITLE_LIMIT = 80, 300, 255
-FIELD_LABEL_LIMIT, OPTION_LIMIT = 60, 80
-MAX_FIELDS, MAX_OPTIONS = 30, 50
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 GONE = "This template no longer exists: it may have been removed. Reload the page."
-RELOAD = "reload the page and choose again"
 
 
 def invalid(field, message, status=400, code="invalid"):
@@ -129,24 +125,6 @@ def roles_with_holders(access, project, role_ids=None):
             }
         )
     return out
-
-
-def field_dict(field, options=None):
-    return {
-        "id": field.id,
-        "key": field.key,
-        "label": field.label,
-        "type": field.type,
-        "options": [
-            {"id": o.id, "label": o.label}
-            for o in (options if options is not None else field.options.filter(retired_at__isnull=True))
-        ],
-    }
-
-
-def fields_of_workspace(workspace):
-    fields = Field.objects.filter(workspace=workspace, retired_at__isnull=True, type__in=list(FIELD_TYPES))
-    return [field_dict(f) for f in fields.order_by(Lower("label"))]
 
 
 def options_of(access, project):
@@ -286,93 +264,6 @@ def known(ids, queryset, key, what):
     return ids
 
 
-def key_for(label, taken):
-    """A field key from its label: Policy number -> policy_number, unique in the workspace."""
-    base = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")[:36] or "field"
-    if not base[0].isalpha():
-        base = f"f_{base}"[:36]
-    key, n = base, 2
-    while key in taken:
-        key, n = f"{base}_{n}", n + 1
-    return key
-
-
-def clean_options(label, raw):
-    if not isinstance(raw, list):
-        raise invalid("fields", f'The options of "{label}" must be a list.')
-    out = []
-    for option in raw:
-        option = " ".join(str(option).split())
-        if not option or option.lower() in (o.lower() for o in out):
-            continue
-        if len(option) > OPTION_LIMIT:
-            raise invalid("fields", f'An option of "{label}" is longer than {OPTION_LIMIT} characters.')
-        out.append(option)
-    if len(out) > MAX_OPTIONS:
-        raise invalid("fields", f'The choice field "{label}" has more than {MAX_OPTIONS} options.')
-    return out
-
-
-def clean_fields(workspace, value):
-    """[(field or None, key, label, type, options, required)]: an existing field of the workspace, or one to add."""
-    if value in (None, ""):
-        return []
-    if not isinstance(value, list):
-        raise invalid("fields", "fields must be a list.")
-    if len(value) > MAX_FIELDS:
-        raise invalid("fields", f"A template has at most {MAX_FIELDS} fields.")
-    active = Field.objects.filter(workspace=workspace, retired_at__isnull=True)
-    by_id = {str(f.id): f for f in active}
-    by_label = {f.label.lower(): f for f in by_id.values()}
-    taken = {f.key for f in by_id.values()}
-    out, seen = [], set()
-    for n, item in enumerate(value, 1):
-        if not isinstance(item, dict):
-            raise invalid("fields", f"Field {n} must be an object.")
-        required = item.get("required", False)
-        if not isinstance(required, bool):
-            raise invalid("fields", f"required of field {n} must be true or false.")
-        field = None
-        if item.get("field_id"):
-            field = by_id.get(str(item["field_id"]).lower())
-            if field is None:
-                raise invalid("fields", f"Field {n} is no longer one of this workspace's fields: {RELOAD}.")
-            label, kind = field.label, field.type
-        else:
-            label = " ".join(str(item.get("label") or "").split())
-            if not label:
-                raise invalid("fields", f"Field {n} has no name.")
-            if len(label) > FIELD_LABEL_LIMIT:
-                raise invalid("fields", f'The field name "{label[:FIELD_LABEL_LIMIT]}…" is longer than 60 characters.')
-            kind = item.get("type") or "text"
-            if kind not in FIELD_TYPES:
-                raise invalid("fields", f'The field "{label}" has an unknown type: use {", ".join(FIELD_TYPES)}.')
-            field = by_label.get(label.lower())
-            if field is not None and field.type != kind:
-                raise invalid(
-                    "fields",
-                    f'This workspace already has a field called "{field.label}", of the type '
-                    f"{FIELD_TYPES.get(field.type, field.type)}. Choose that one as it is, or give the new field "
-                    "another name.",
-                )
-        if kind not in FIELD_TYPES:
-            raise invalid("fields", f'The field "{label}" is of a type templates do not offer yet.')
-        if label.lower() in seen:
-            raise invalid("fields", f'Two fields are called "{label}": each field of a template needs its own name.')
-        seen.add(label.lower())
-        options = clean_options(label, item.get("options") or []) if kind == "choice" else []
-        if kind == "choice" and not options and (field is None or not field.options.filter(retired_at__isnull=True)):
-            raise invalid("fields", f'The choice field "{label}" needs at least one option.')
-        if field is None:
-            # The key a new field will get, so the title may name it already.
-            key = key_for(label, taken)
-            taken.add(key)
-        else:
-            key = field.key
-        out.append((field, key, label, kind, options, required))
-    return out
-
-
 def clean(access, project, body, current=None):
     """Everything a template will hold: the current one's values (on a change) with the body's over them."""
     if not isinstance(body, dict):
@@ -447,21 +338,14 @@ def name_taken(project, name, but=None):
 
 
 def save_fields(workspace, template, fields):
-    """The template's fields as cleaned: a new label adds a field to the workspace, and a choice field gets
-    the options it did not have yet (an option is never taken away here: other templates may use it)."""
-    WorkItemTemplateField.objects.filter(template=template).delete()
-    for position, (field, key, label, kind, options, required) in enumerate(fields):
-        if field is None:
-            field = Field.objects.create(workspace=workspace, key=key, label=label, type=kind)
-        if kind == "choice":
-            have = {o.label.lower() for o in field.options.filter(retired_at__isnull=True)}
-            last = field.options.count()
-            for option in options:
-                if option.lower() not in have:
-                    FieldOption.objects.create(field=field, label=option, position=last)
-                    have.add(option.lower())
-                    last += 1
-        WorkItemTemplateField.objects.create(template=template, field=field, required=required, position=position)
+    save_field_uses(
+        workspace,
+        fields,
+        WorkItemTemplateField.objects.filter(template=template),
+        lambda field, required, position: WorkItemTemplateField.objects.create(
+            template=template, field=field, required=required, position=position
+        ),
+    )
 
 
 def apply(template, values, user):
