@@ -102,7 +102,15 @@ class RoleMap:
         )
         people = list(
             Person.objects.filter(workspace_id=workspace_id).values(
-                "id", "user_id", "full_name", "email", "role_id", "reports_to_role_id", "start_date", "end_date"
+                "id",
+                "user_id",
+                "full_name",
+                "email",
+                "role_id",
+                "reports_to_role_id",
+                "start_date",
+                "end_date",
+                "link_by_email",
             )
         )
         # The named departments of a level or a role. None, not [], when it names none: the level's

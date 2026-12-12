@@ -51,7 +51,12 @@ class Access:
         )
         if role is None:
             return None
-        return cls(user, workspace, role, RoleMap.load(workspace.id, workspace_today(workspace)))
+        from .logins import sync  # logins registers a job, and jobs imports this module
+
+        today = workspace_today(workspace)
+        # The chart as the members are now: a login that joined is linked, one that left is out of it.
+        sync(workspace, today)
+        return cls(user, workspace, role, RoleMap.load(workspace.id, today))
 
     @property
     def is_admin(self):

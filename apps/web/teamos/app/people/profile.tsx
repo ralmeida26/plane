@@ -90,7 +90,14 @@ function ProfilePage() {
   ];
   if (person.end_date) facts.push([person.status === "left" ? "Left on" : "Leaves on", day(person.end_date)]);
   if (person.email) facts.push(["Email", person.email]);
-  facts.push(["Plane account", person.login ?? "Not linked"]);
+  const account = {
+    linked: person.login ?? "Linked",
+    gone: "No longer a member of the workspace",
+    // The email shows only to editors and to the person themself.
+    waiting: person.email ? `Linked when ${person.email} joins the workspace` : "Linked when they join the workspace",
+    none: "None",
+  }[person.login_state];
+  facts.push(["Plane account", account]);
 
   return (
     <>
