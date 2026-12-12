@@ -68,15 +68,18 @@ def queue(ids, created):
 
 def load(ids, created=None):
     """The activity rows activity_saved() queued, oldest first: these ids, and the "created the work
-    item" row of the work item created, when there is one."""
+    item" row of the work item created, when there is one. Rows of the system user's changes are
+    left out, so TeamOS never reacts to what it did itself."""
     from django.db.models import Q
 
     from .plane import IssueActivity
+    from .system import USERNAME
 
     which = Q(id__in=ids)
     if created:
         which |= Q(issue_id=created, verb="created", field__isnull=True)
-    return list(IssueActivity.objects.filter(which).select_related("workspace").order_by("created_at"))
+    rows = IssueActivity.objects.filter(which).exclude(actor__username=USERNAME)
+    return list(rows.select_related("workspace").order_by("created_at"))
 
 
 def react(ids, created=None, only=None):
