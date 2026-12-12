@@ -5,5 +5,6 @@
  */
 
 import type { RouteConfigEntry } from "@react-router/dev/routes";
+import { teamosRoutes } from "../../teamos/routes"; // TEAMOS: the TeamOS pages (apps/web/teamos/routes.ts)
 
-export const extendedRoutes: RouteConfigEntry[] = [];
+export const extendedRoutes: RouteConfigEntry[] = [...teamosRoutes]; // TEAMOS: the TeamOS pages
