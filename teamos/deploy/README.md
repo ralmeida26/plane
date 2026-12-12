@@ -31,7 +31,7 @@ That is Plane's 13 containers and no more. The Compose project is named `teamos`
    - `APP_RELEASE`: the Plane release this repository is built on, from the `version` in `package.json`. Never set it to `stable`: that is Plane's newest release, and `space`, `live` and `proxy` must run the same Plane version as our images.
    - `SECRET_KEY`, `LIVE_SERVER_SECRET_KEY`, `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`: fresh random values, printed nowhere.
 
-   It refuses to overwrite an existing `plane.env`, because the database and the queue already use its passwords. Then, in `plane.env`, set `APP_DOMAIN` and `WEB_URL`, and `LISTEN_HTTP_PORT` and `LISTEN_HTTPS_PORT` if ports 80 and 443 are taken. `TEAMOS_RELEASE` is the tag the images were built with (`dev` by default), and `TEAMOS_REGISTRY` where they come from (`local` for images built on this machine).
+   It refuses to overwrite an existing `plane.env`, because the database and the queue already use its passwords. Given a path, it writes that file instead: `teamos/e2e/stack.sh` makes the env file of the end-to-end tests' installation so. Then, in `plane.env`, set `APP_DOMAIN` and `WEB_URL`, and `LISTEN_HTTP_PORT` and `LISTEN_HTTPS_PORT` if ports 80 and 443 are taken. `TEAMOS_RELEASE` is the tag the images were built with (`dev` by default), and `TEAMOS_REGISTRY` where they come from (`local` for images built on this machine).
 
 3. Start it:
 
@@ -41,6 +41,10 @@ That is Plane's 13 containers and no more. The Compose project is named `teamos`
    ```
 
    The same `-f`, `-f` and `--env-file` go on every other `docker compose` command for this installation (`ps`, `logs`, `down`).
+
+`TEAMOS_E2E` stays `0`. Only the installation of the end-to-end tests has `1` (`teamos/e2e/stack.sh` sets it), which lets `manage.py teamos_scenario` make workspaces and people in it ([teamos/e2e/README.md](../e2e/README.md)).
+
+Plane's web and God mode images allow each address 300 file requests a minute (`rate_limit` in `apps/web/caddy/Caddyfile` and `apps/admin/caddy/Caddyfile`), and one page of Plane loads well over a hundred files the first time. People who reach TeamOS from one address, an office behind one public address for example, share that limit: Plane answers 429 Too Many Requests, a blank page, until the minute is over. Browsers keep the files afterwards, so it is met mostly when several people open TeamOS for the first time, or after an upgrade, at once. Plane's API also allows each address 30 requests a minute without a sign-in (`"anon"` in `apps/api/plane/settings/common.py`), and every page asks `GET /api/instances/` that way when it opens or is reloaded: when an office opens or reloads TeamOS more than 30 times in a minute, the next ones see "Looks like Plane didn't start up correctly!" until the minute is over. A TeamOS installation keeps both of Plane's limits; only the installation of the end-to-end tests raises them ([teamos/e2e/README.md](../e2e/README.md)).
 
 Never commit `plane.env`, and never paste its values into an issue, a pull request or a doc: name the variable instead.
 
