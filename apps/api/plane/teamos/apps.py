@@ -9,3 +9,11 @@ class TeamosConfig(AppConfig):
     name = "plane.teamos"
     label = "teamos"
     verbose_name = "TeamOS"
+
+    def ready(self):
+        from django.db.models.signals import post_migrate
+
+        from .jobs import ensure_schedules
+
+        # Our beat rows (jobs.SCHEDULES), written after every migrate, as the migrator runs on each deploy.
+        post_migrate.connect(ensure_schedules, sender=self, dispatch_uid="teamos-ensure-schedules")

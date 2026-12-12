@@ -136,6 +136,16 @@ Every change made through TeamOS writes one `teamos_audit` row (`audit.py`): who
 
 A bad value is refused with `400` and says which and why, such as "from must be a date (YYYY-MM-DD)." with `fields`. Plane's own history of the work items of the Tasks project each company picks comes with the activity hook.
 
+## Background jobs
+
+TeamOS runs its scheduled jobs in Plane's own Celery worker (`jobs.py`, `tasks.py`). There is no thread and no container of our own.
+
+- **The task.** `plane.teamos.tasks.run_jobs` runs every job for every workspace. Plane's Celery app finds `tasks.py` by itself (`autodiscover_tasks()` looks in each installed app), so `plane/celery.py` stays as Plane ships it. Work tasks, the company's, are `models/tasks.py`; the two are not related.
+- **The schedule.** Beat queues `run_jobs` every 5 minutes. The schedule is a `django_celery_beat` row named "teamos: run the scheduled jobs", which Plane's `beat-worker` already reads (its `DatabaseScheduler`). `jobs.ensure_schedules()` writes our rows after every `migrate` (`apps.py`, `post_migrate`), and the migrator runs `migrate` on each deploy. It adds or updates each entry of `jobs.SCHEDULES`, removes a row of ours (named "teamos: …") that the code no longer has, keeps an operator's enabled or disabled, and leaves Plane's own rows alone.
+- **A job** is a function of one workspace and its today (in the workspace's time zone), registered with `@job("name")`. Each feature brings its own jobs; none is registered yet.
+- **A pass** (`jobs.run_for`) runs each job in its own transaction. A job that fails rolls back only its own changes, is logged, and shows as "failed: <the reason>" in the pass's result, with the reason the API would give ([Errors](#errors)). The other jobs still run, and the next pass tries again.
+- **One pass per workspace at a time.** A pass holds a Postgres advisory lock (`JOB_LOCK`, with the workspace id) while it runs. A second pass, from another worker or a later "Run the rules now", gets `None` and does nothing.
+
 ## Errors
 
 Every error from `/api/teamos/` has one shape, so a page shows the real reason as it is (CONTRIBUTING.md, rule 6). `TeamosView.handle_exception` builds it with `errors.py`:
@@ -169,7 +179,7 @@ Every error from `/api/teamos/` has one shape, so a page shows the real reason a
 
 ## Tests
 
-Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company of another kind, an IT support desk. `test_rolemap.py` checks the role map without a database, `test_permissions.py` checks `Access` and the `me` endpoint, `test_errors.py` checks the error shape, each kind of error and that every rule has its reason, and `test_audit.py` checks writing the trail and reading it. To run only ours:
+Our tests are in `apps/api/plane/teamos/tests/` and run with Plane's, in the same pytest run (`docker-compose-test.yml`). `conftest.py` there imports Plane's fixtures (`session_client`, `api_client`, `create_user`), so our tests sign in the way Plane's do. `test_models.py` checks, in the database, each rule the tables carry: unique names, checks, `RESTRICT`, the join tables, and that Plane's soft delete leaves a task in place. `test_any_company.py` checks fields, flows, schedules and escalation with a company of another kind, an IT support desk. `test_rolemap.py` checks the role map without a database, `test_permissions.py` checks `Access` and the `me` endpoint, `test_errors.py` checks the error shape, each kind of error and that every rule has its reason, `test_audit.py` checks writing the trail and reading it, and `test_jobs.py` checks the beat row, that Plane's worker knows the task, and a pass: each job in its own transaction, and one pass per workspace at a time. To run only ours:
 
 ```bash
 docker compose -f docker-compose-test.yml run --rm --build api-tests pytest plane/teamos
