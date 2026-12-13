@@ -3,7 +3,7 @@
 
 """The TeamOS tables, all named teamos_* (teamos/docs/backend.md, "Tables")."""
 
-from .activity import Audit, InstanceSetting, Notification, NotificationPref, SavedFilter, Setting
+from .activity import Audit, Notification, NotificationPref, SavedFilter, Setting
 from .dashboards import Dashboard, Widget
 from .fields import Field, FieldOption, FieldValue
 from .flow import EscalationStep, TaskSchedule, TaskTypeTransition
@@ -21,7 +21,6 @@ __all__ = [
     "Field",
     "FieldOption",
     "FieldValue",
-    "InstanceSetting",
     "IntakeDelivery",
     "IntakeHook",
     "IntakeTemplate",

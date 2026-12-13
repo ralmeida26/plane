@@ -12,7 +12,8 @@ links their login to a person who has none.
 A login that leaves the workspace (a workspace admin removed it, or it left) takes the person it is
 linked to out of the chart that day: an end date, a "leave" row of their history, no acting role and
 no planned move. Their record, history and login stay, so they can come back once their login is a
-member again.
+member again. Once it is, they are back in the role they had (bring_back): at once when a workspace admin
+reactivates the login (members.reactivate), else at the next sync.
 
 Plane adds members in several ways that send no signal (bulk_create, update()), so nothing here waits
 for one: sync() looks at the members as they are, before every read of the chart (Access.of) and in
@@ -24,7 +25,7 @@ login_left_workspace) and org/members.py.
 """
 
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from . import audit, invitations, jobs
@@ -88,9 +89,10 @@ def waiting(workspace, rolemap, members):
 
 
 # ---- the rules ----------------------------------------------------------------------------------
-def check_email(workspace, rolemap, email, person_id=None, members=None):
+def check_email(workspace, rolemap, email, person_id=None, members=None, inviting=False):
     """Invite first: a person's email is that of a member of the workspace or of an invitation, and no
-    other person who has not left has it. Returns (the email as given, trimmed; the member with it, or None)."""
+    other person who has not left has it. Returns (the email as given, trimmed; the member with it, or None).
+    inviting: the address is invited in the same save (invitations.check_new), so it need not be yet."""
     email = (email or "").strip()
     if not email:
         raise invalid(
@@ -100,7 +102,7 @@ def check_email(workspace, rolemap, email, person_id=None, members=None):
         raise invalid("email", f"{email!r} is not an email address.")
     members = members_of(workspace) if members is None else members
     member = next((user for user in members.values() if lower(user.email) == lower(email)), None)
-    if member is None and lower(email) not in invitations_of(workspace):
+    if member is None and not inviting and lower(email) not in invitations_of(workspace):
         raise invalid(
             "email",
             f"Invite {email} to the workspace first, in Plane's workspace settings (Members): only a member, or "
@@ -141,9 +143,10 @@ def not_left(today):
 
 
 def sync(workspace, today):
-    """Link the logins that joined, and take out of the chart the people whose login left. Returns how
+    """Link the logins that joined, take out of the chart the people whose login left, and bring back those
+    whose login is a member again (however it came back: reactivated, or invited again). Returns how
     many people it changed. Two cheap queries when there is nothing to do, as on almost every read."""
-    return link_joined(workspace, today) + end_departed(workspace, today)
+    return link_joined(workspace, today) + end_departed(workspace, today) + return_rejoined(workspace, today)
 
 
 def link_joined(workspace, today):
@@ -244,6 +247,110 @@ def end_departed(workspace, today):
             )
         ended += 1
     return ended
+
+
+def return_rejoined(workspace, today):
+    """Bring back (bring_back, as the System user) each person the System took out of the chart because their
+    login left, whose login is an active member of the workspace again."""
+    members = WorkspaceMember.objects.filter(
+        workspace=workspace, is_active=True, member__is_active=True
+    ).values("member_id")
+    system_leave = PersonHistory.objects.filter(
+        person=OuterRef("pk"),
+        kind=HistoryKind.LEAVE,
+        effective_date=OuterRef("end_date"),
+        applied_at__isnull=False,
+        cancelled_at__isnull=True,
+        changed_by__isnull=True,
+    )
+    back = (
+        Person.objects.filter(workspace=workspace, user_id__in=members, end_date__isnull=False)
+        .filter(Exists(system_leave))
+        .values_list("user_id", flat=True)
+    )
+    returned = 0
+    for user_id in list(back):
+        with transaction.atomic():
+            returned += bring_back(workspace, user_id, None, today) == "returned"
+    return returned
+
+
+def bring_back(workspace, user_id, actor, today):
+    """Undo end_departed for a login a workspace admin reactivated (members.reactivate): the person it is linked
+    to is in the chart again from today, in the role they had. Only a leave the System made because the login
+    left is undone, not an end date someone set by hand. A leaving date or a planned move that leave cancelled,
+    and that is still to come, is restored. Returns "returned", "role_retired" (they stay out: give them a role
+    on the People page), or None when there was nothing to undo. Called inside the reactivation's transaction."""
+    person = (
+        Person.objects.select_for_update()
+        .select_related("role__department")
+        .filter(workspace=workspace, user_id=user_id, end_date__isnull=False)
+        .first()
+    )
+    if person is None:
+        return None
+    left = (
+        PersonHistory.objects.filter(
+            person=person,
+            kind=HistoryKind.LEAVE,
+            effective_date=person.end_date,
+            applied_at__isnull=False,
+            cancelled_at__isnull=True,
+            changed_by__isnull=True,
+        )
+        .order_by("-applied_at")
+        .first()
+    )
+    if left is None:
+        return None  # their end date was set by hand: an editor brings them back on the People page
+    if person.role.retired_at is not None:
+        return "role_retired"
+    now = timezone.now()
+    # What the leave cancelled has the leave's own time (end_departed); what is still to come comes back.
+    given_way = PersonHistory.objects.filter(person=person, cancelled_at=left.applied_at, effective_date__gt=today)
+    planned_end = given_way.filter(kind=HistoryKind.LEAVE).order_by("effective_date").first()
+    end = planned_end.effective_date if planned_end else None
+    moves = given_way.filter(kind=HistoryKind.MOVE)
+    if end is not None:
+        moves = moves.filter(effective_date__lt=end)
+    restored_moves = moves.update(cancelled_at=None)
+    if planned_end:
+        PersonHistory.objects.filter(id=planned_end.id).update(cancelled_at=None)
+    if person.end_date <= today:
+        PersonHistory.objects.create(
+            workspace=workspace,
+            person=person,
+            kind=HistoryKind.RETURN,
+            role=person.role,
+            reports_to_role_id=person.reports_to_role_id,
+            role_name=person.role.name,
+            department_name=person.role.department.name,
+            effective_date=today,
+            applied_at=now,
+            changed_by=actor,
+        )
+    else:
+        # They had not started yet: the leave never happened.
+        PersonHistory.objects.filter(id=left.id).update(cancelled_at=now)
+    Person.objects.filter(id=person.id).update(end_date=end, updated_at=now)
+    notes = [f'back in "{person.role.name}" in "{person.role.department.name}"']
+    if end:
+        notes.append(f"leaving date {end.isoformat()} restored")
+    if restored_moves:
+        notes.append("the planned role change is restored")
+    audit.record(
+        workspace,
+        actor,
+        "chart",
+        "person_returned_to_workspace",
+        "person",
+        person.id,
+        f"{person.full_name} is back in the org chart: their login was reactivated in the workspace; "
+        + "; ".join(notes),
+        before={"end_date": person.end_date},
+        after={"end_date": end},
+    )
+    return "returned"
 
 
 @jobs.job("sync logins")

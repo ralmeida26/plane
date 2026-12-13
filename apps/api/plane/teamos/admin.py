@@ -9,9 +9,9 @@ GET /tasks/meta) and org/home.py (its audit log viewer, here audit.py's plane_en
                                                    rules now" runs
 
 The other tabs use the endpoints that already serve them: task types, intake templates, settings, the audit trail.
-Whoever may edit the org chart (an admin of the workspace has every permission) uses the page. test-plane's set-up
-also checked its system user, made by a command; TeamOS makes its own when it first needs it (system.py), so there is
-nothing to check.
+Whoever may manage the company set-up (an admin of the workspace has every permission) uses the page.
+test-plane's set-up also checked its system user, made by a command; TeamOS makes its own when it first
+needs it (system.py), so there is nothing to check.
 """
 
 from rest_framework import status
@@ -24,7 +24,8 @@ from .task_rules import RULE_JOBS
 from .views import WorkspaceEndpoint
 
 NOT_ALLOWED = (
-    "You may not use the Admin page: only an admin of the workspace, or a role that may edit the org chart, uses it."
+    "You may not use the Admin page: only an admin of the workspace, or a role that may manage the company set-up, "
+    "uses it."
 )
 
 

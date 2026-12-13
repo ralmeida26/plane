@@ -10,7 +10,7 @@ a title pattern that names them by key or label ("Claim {reference}: {customer}"
 starts, in order. Each of those must have a default department, since its first task is made for it.
 
 Every member of the workspace reads the templates (the Tasks page offers them); an admin of the workspace, or
-a role that may edit the org chart, adds, changes and retires them, each change in the audit trail (area
+a role that may manage the company set-up, adds, changes and retires them, each change in the audit trail (area
 "settings"). Filling one in comes with the Tasks project; the key another system sends comes with inbound
 webhooks.
 """

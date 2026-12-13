@@ -22,7 +22,7 @@ async function call(page: Page, method: string, path: string, body?: object): Pr
 const toast = (page: Page, text: string) => page.getByRole("region", { name: "Notifications" }).getByText(text).first();
 
 /**
- * The Admin page, for whoever may edit the org chart: the set-up checklist and the scheduled rules; a task type
+ * The Admin page, for whoever may manage the company set-up: the set-up checklist and the scheduled rules; a task type
  * and an intake template added through their dialogs, a refusal with its reason, both retired; a setting no
  * other scenario reads changed and set back; and those changes found in the audit log. Someone who may not edit
  * the chart has no Admin link, and the page tells them who uses it.
@@ -32,10 +32,10 @@ test("The Admin page keeps the task types, intake templates and settings, with t
   signedIn,
 }) => {
   const editor =
-    scenario.people.find((p) => p.expect.may["Edit the org chart"]?.[0] === "yes" && p.plane_role !== "admin") ??
+    scenario.people.find((p) => p.expect.may["Manage the company set-up"]?.[0] === "yes" && p.plane_role !== "admin") ??
     scenario.people.find((p) => p.plane_role === "admin");
   const other = scenario.people.find(
-    (p) => p.plane_role !== "guest" && p.expect.may["Edit the org chart"]?.[0] === "no"
+    (p) => p.plane_role !== "guest" && p.expect.may["Manage the company set-up"]?.[0] === "no"
   );
   const department = (scenario.company.departments as { name: string }[])[0]?.name;
   if (!editor || !other || !department)
@@ -206,7 +206,9 @@ test("The Admin page keeps the task types, intake templates and settings, with t
   await expect(reader.locator(`[href="/${scenario.slug}/teamos/admin/"]`)).toHaveCount(0);
   await reader.goto(`/${scenario.slug}/teamos/admin/`);
   await expect(
-    reader.getByText("Only an admin of the workspace, or a role that may edit the org chart, uses the Admin page.")
+    reader.getByText(
+      "Only an admin of the workspace, or a role that may manage the company set-up, uses the Admin page."
+    )
   ).toBeVisible();
   await expect(reader.getByRole("tab", { name: "Task types" })).toHaveCount(0);
 });

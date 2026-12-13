@@ -11,6 +11,7 @@ from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
 
+from ..plane import Project
 from .base import PLANE, WorkspaceModel, one_of
 
 # A widget's width, in twelfths of the dashboard's width (a quarter, a third, a half, two thirds, all of it),
@@ -26,12 +27,14 @@ class Sharing(models.TextChoices):
 
 class Dashboard(WorkspaceModel):
     """A dashboard someone made. Its owner changes it; when shared, an admin of the workspace may too, so one
-    that outlives its owner's place can still be kept."""
+    that outlives its owner's place can still be kept. Its project, picked when it is made, is the one project
+    every widget of it counts; none: all the projects of whoever is looking."""
 
     name = models.CharField(max_length=120)
     description = models.TextField(null=True, blank=True)
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name=PLANE)
     sharing = models.CharField(max_length=20, choices=Sharing.choices, default=Sharing.PRIVATE)
+    project = models.ForeignKey(Project, null=True, blank=True, on_delete=models.SET_NULL, related_name=PLANE)
 
     class Meta:
         db_table = "teamos_dashboard"

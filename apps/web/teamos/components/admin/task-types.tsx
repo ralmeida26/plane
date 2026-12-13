@@ -497,7 +497,7 @@ function TaskTypeDialog({
 
 /**
  * Admin › Task types: the company's task types (task_types.py), each with its defaults, fields, what follows it
- * and its schedules; added, changed and retired by whoever may edit the org chart. Rebuilt from test-plane's
+ * and its schedules; added, changed and retired by whoever may manage the company set-up. Rebuilt from test-plane's
  * "Task types" tab (static/admin.html).
  */
 export function AdminTaskTypes({ workspaceSlug }: { workspaceSlug: string }) {

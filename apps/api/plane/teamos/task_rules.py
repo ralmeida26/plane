@@ -72,7 +72,8 @@ SETTLING = timedelta(minutes=2)
 ARCHIVE_BATCH = 200
 ONE_OWNER = "<p>A task has one owner: the latest assignee was kept as the owner.</p>"
 RUN_NOT_ALLOWED = (
-    "You may not run the task rules: only an admin of the workspace, or a role that may edit the org chart, runs them."
+    "You may not run the task rules: only an admin of the workspace, or a role that may manage the company set-up, "
+    "runs them."
 )
 RUNNING = (
     'The task rules are running already (the five-minute pass, or someone else\'s "Run the rules now"). '

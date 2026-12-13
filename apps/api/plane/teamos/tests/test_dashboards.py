@@ -4,6 +4,7 @@
 """Dashboards made of widgets (dashboards.py) and what their widgets count, for whoever is looking (widgets.py)."""
 
 import datetime
+import importlib
 
 import pytest
 from django.utils import timezone
@@ -150,6 +151,42 @@ class TestDashboards:
             "fields": {"sharing": "Sharing: choose private or workspace."},
         }
 
+    def test_its_project_is_picked_when_it_is_made(self, board):
+        survey = board["survey"]
+        made = make(board["head"], project=str(survey.id))
+        assert made["project"] == {"id": str(survey.id), "name": survey.name, "identifier": survey.identifier}
+        assert make(board["head"], name="All")["project"] is None
+        listed = client_for(board["head"]).get(LIST).json()
+        assert [d["project"]["identifier"] if d["project"] else None for d in listed["dashboards"]] == [
+            None,
+            survey.identifier,
+        ]
+        head = client_for(board["head"])
+        moved = head.patch(one(made["id"]), {"project": str(board["project"].id)}, format="json").json()
+        assert moved["dashboard"]["project"]["id"] == str(board["project"].id)
+        cleared = head.patch(one(made["id"]), {"project": None}, format="json").json()
+        assert cleared["dashboard"]["project"] is None
+
+    def test_a_project_the_maker_is_not_in_is_refused(self, board):
+        other = Workspace.objects.create(name="Other", owner=board["admin"], slug="other")
+        elsewhere = Project.objects.create(name="X", identifier="X", workspace=other, created_by=board["admin"])
+        handler = client_for(board["handler"])
+        for project in (board["survey"].id, elsewhere.id):  # the handler is not in Surveys
+            answer = handler.post(LIST, {"name": "Ops", "project": str(project)}, format="json")
+            assert answer.status_code == 400 and answer.json()["fields"] == {
+                "project": "Project: choose one of your projects. This one is not in the workspace, is archived, or "
+                "you are not a member of it."
+            }
+        bad = handler.post(LIST, {"name": "Ops", "project": "x"}, format="json")
+        assert bad.json()["error"] == "Project: the id of a project you are a member of, or null for all of them."
+        assert not Dashboard.objects.filter(name="Ops").exists()
+
+    def test_an_admin_keeps_a_project_they_are_not_in(self, board):
+        shared = make(board["head"], name="Surveys", sharing="workspace", project=str(board["survey"].id))
+        admin = client_for(board["admin"])
+        kept = admin.patch(one(shared["id"]), {"name": "Kept", "project": str(board["survey"].id)}, format="json")
+        assert kept.status_code == 200 and kept.json()["dashboard"]["project"]["id"] == str(board["survey"].id)
+
     def test_deleting_takes_its_widgets(self, board):
         made = make(board["head"])
         add(board["head"], made["id"])
@@ -167,7 +204,6 @@ class TestWidgets:
         assert (first["position"], first["width"], first["height"]) == (0, 3, 1)
         assert (second["position"], second["width"], second["height"]) == (1, 6, 2)
         assert first["config"] == {
-            "projects": [],
             "state_groups": [],
             "priorities": [],
             "period": "all",
@@ -194,7 +230,6 @@ class TestWidgets:
             ({"config": {"state_groups": ["open"]}}, "State groups: choose from " + ", ".join(widgets.GROUPS) + "."),
             ({"config": {"assignee": "boss"}}, "Assignee: choose one of anyone, me, nobody."),
             ({"config": {"overdue": "yes"}}, "Overdue only must be true or false."),
-            ({"config": {"projects": ["x"]}}, "Projects: a list of project ids."),
             ({"config": []}, "A widget's settings are a JSON object."),
         ],
     )
@@ -205,16 +240,11 @@ class TestWidgets:
         )
         assert answer.status_code == 400 and answer.json()["error"] == message
 
-    def test_a_project_of_another_workspace_is_refused(self, board):
-        other = Workspace.objects.create(name="Other", owner=board["admin"], slug="other")
-        elsewhere = Project.objects.create(name="X", identifier="X", workspace=other, created_by=board["admin"])
+    def test_a_widget_does_not_pick_its_own_projects(self, board):
         made = make(board["head"])
-        answer = client_for(board["head"]).post(
-            widget_url(made["id"]),
-            {"kind": "count", "title": "T", "config": {"projects": [str(elsewhere.id)]}},
-            format="json",
-        )
-        assert answer.json()["error"] == "One of the projects is not in this workspace any more: choose them again."
+        widget = add(board["head"], made["id"], config={"projects": [str(board["survey"].id)]})
+        assert "projects" not in widget["config"]
+        assert value(board["head"], made["id"], widget["id"])["value"] == 4  # all of Lena's, as the dashboard
 
     def test_changed_and_removed(self, board):
         head = client_for(board["head"])
@@ -284,8 +314,8 @@ class TestWhatWidgetsCount:
         assert nobody["value"] == 0 and nobody["note"] == widgets.NO_PROJECTS
 
     def test_a_project_the_viewer_is_not_in(self, board):
-        made = make(board["head"], sharing="workspace")
-        widget = add(board["head"], made["id"], config={"projects": [str(board["survey"].id)]})["id"]
+        made = make(board["head"], sharing="workspace", project=str(board["survey"].id))
+        widget = add(board["head"], made["id"])["id"]
         assert value(board["head"], made["id"], widget)["value"] == 1
         assert value(board["handler"], made["id"], widget) | {"widget": None} == {
             "widget": None,
@@ -301,11 +331,14 @@ class TestWhatWidgetsCount:
         assert value(board["head"], made["id"], widget)["hidden_projects"] == 1
 
     def test_a_deleted_project_does_not_break_it(self, board):
-        made = make(board["head"])
-        widget = add(board["head"], made["id"], config={"projects": [str(board["survey"].id)]})["id"]
-        Project.all_objects.filter(id=board["survey"].id).delete()
+        made = make(board["head"], project=str(board["survey"].id))
+        widget = add(board["head"], made["id"])["id"]
+        Project.all_objects.filter(id=board["survey"].id).update(deleted_at=timezone.now())  # Plane's soft delete
         answer = value(board["head"], made["id"], widget)
         assert (answer["value"], answer["hidden_projects"]) == (0, 1)
+        Project.all_objects.filter(id=board["survey"].id).delete()  # gone for good: all the viewer's projects
+        assert Dashboard.objects.get(id=made["id"]).project_id is None
+        assert value(board["head"], made["id"], widget)["value"] == 3
 
     @pytest.mark.parametrize(
         ("config", "count"),
@@ -331,14 +364,14 @@ class TestWhatWidgetsCount:
 
     def test_the_period_counts_back_from_now(self, board):
         Issue.objects.filter(name="Closed").update(created_at=timezone.now() - datetime.timedelta(days=40))
-        made = make(board["head"])
-        widget = add(board["head"], made["id"], config={"period": "30d", "projects": [str(board["project"].id)]})["id"]
+        made = make(board["head"], project=str(board["project"].id))
+        widget = add(board["head"], made["id"], config={"period": "30d"})["id"]
         assert value(board["head"], made["id"], widget)["value"] == 2
 
 
-def figures(someone, kind, config=None, name="Figures"):
-    """What a widget of this kind, with these settings, shows the person who made it."""
-    made = make(someone, name=name)
+def figures(someone, kind, config=None, name="Figures", project=None):
+    """What a widget of this kind, with these settings, on a dashboard of this project, shows its maker."""
+    made = make(someone, name=name, project=str(project.id) if project else None)
     widget = add(someone, made["id"], kind=kind, title=kind, config=config or {})
     return value(someone, made["id"], widget["id"])
 
@@ -528,7 +561,7 @@ class TestLeaderboard:
         assert [(p["name"], p["value"]) for p in least["people"]] == [("Head", 0), ("Handler", 1)]
 
     def test_the_members_of_its_projects_only(self, board):
-        answer = figures(board["head"], "leaderboard", {"projects": [str(board["survey"].id)]})
+        answer = figures(board["head"], "leaderboard", project=board["survey"])
         assert [(p["name"], p["value"]) for p in answer["people"]] == [("Head", 0)] and answer["population"] == 1
 
 
@@ -642,7 +675,7 @@ def jobs(company):
 
 
 def in_jobs(jobs, **config):
-    return {"projects": [str(jobs["project"].id)], "period": "30d", **config}
+    return {"period": "30d", **config}
 
 
 @pytest.mark.django_db
@@ -657,14 +690,14 @@ class TestMeasures:
         ],
     )
     def test_a_number_against_the_period_before(self, jobs, measure, now, before):
-        made = make(jobs["head"])
+        made = make(jobs["head"], project=str(jobs["project"].id))
         config = in_jobs(jobs, measure=measure, compare=True)
         widget = add(jobs["head"], made["id"], title="T", config=config)
         data = value(jobs["head"], made["id"], widget["id"])
         assert (data["measure"], data["value"], data["before"], data["compared"]) == (measure, now, before, True)
 
     def test_no_period_before_all_time(self, jobs):
-        made = make(jobs["head"])
+        made = make(jobs["head"], project=str(jobs["project"].id))
         answer = client_for(jobs["head"]).post(
             widget_url(made["id"]), {"kind": "count", "title": "T", "config": {"compare": True}}, format="json"
         )
@@ -674,7 +707,7 @@ class TestMeasures:
         )
 
     def test_a_leaderboard_by_time(self, jobs):
-        made = make(jobs["head"])
+        made = make(jobs["head"], project=str(jobs["project"].id))
         board = add(jobs["head"], made["id"], kind="leaderboard", title="L", config=in_jobs(jobs, measure="total_time"))
         people = value(jobs["head"], made["id"], board["id"])["people"]
         assert [(p["id"], p["value"]) for p in people] == [
@@ -688,7 +721,7 @@ class TestMeasures:
         assert [(p["id"], p["value"]) for p in people] == [(str(jobs["head"].id), 120), (str(jobs["handler"].id), 75)]
 
     def test_a_table_of_measures_with_its_own_labels(self, jobs):
-        made = make(jobs["head"])
+        made = make(jobs["head"], project=str(jobs["project"].id))
         labels = {"completed": "Surveys", "total_time": "Time on survey", "pending": ""}
         config = in_jobs(jobs, rows="assignee", columns="measures", labels=labels)
         widget = add(jobs["head"], made["id"], kind="table", title="By surveyor", config=config)
@@ -700,7 +733,7 @@ class TestMeasures:
         assert data["totals"] == {"completed": 3, "average_time": 90, "total_time": 330}
 
     def test_labels_name_figures_the_kind_has(self, jobs):
-        made = make(jobs["head"])
+        made = make(jobs["head"], project=str(jobs["project"].id))
         answer = client_for(jobs["head"]).post(
             widget_url(made["id"]),
             {"kind": "table", "title": "T", "config": {"labels": {"speed": "Speed"}}},
@@ -718,7 +751,7 @@ class TestMeasures:
         assert answer.json()["error"] == "Labels: each is a text of up to 40 characters."
 
     def test_a_line_of_time_in_progress(self, jobs):
-        made = make(jobs["head"])
+        made = make(jobs["head"], project=str(jobs["project"].id))
         config = in_jobs(jobs, series="total_time", period="7d", labels={"total_time": "Time on survey"})
         widget = add(jobs["head"], made["id"], kind="line", title="Time", config=config)
         data = value(jobs["head"], made["id"], widget["id"])
@@ -733,3 +766,33 @@ class TestMeasures:
         assert table["average_time"] == {"key": "columns", "value": "measures"}
         assert [o["key"] for o in kinds["count"]["options"]] == ["measure", "compare"]
         assert kinds["count"]["figures"] == [] and kinds["leaderboard"]["options"][0]["key"] == "measure"
+
+
+@pytest.mark.django_db
+class TestProjectsMovedToTheDashboard:
+    def test_widgets_on_one_project_give_it_to_their_dashboard(self, board):
+        from django.apps import apps
+
+        moving = importlib.import_module("plane.teamos.migrations.0011_dashboard_project")
+        survey, claims = str(board["survey"].id), str(board["project"].id)
+
+        def dashboard_with(name, *lists):
+            dashboard = Dashboard.objects.create(workspace=board["ws"], owner=board["head"], name=name)
+            for i, projects in enumerate(lists):
+                config = {"period": "all"} if projects is None else {"period": "all", "projects": projects}
+                Widget.objects.create(
+                    workspace=board["ws"], dashboard=dashboard, kind="count", title=f"W{i}", config=config
+                )
+            return dashboard
+
+        one = dashboard_with("One", [survey], [survey])
+        mixed = dashboard_with("Mixed", [survey], [claims])
+        every = dashboard_with("Every", [], [survey])
+        moving.projects_to_dashboards(apps, None)
+        projects = dict(Dashboard.objects.values_list("name", "project_id"))
+        assert {k: str(v) if v else None for k, v in projects.items()} == {
+            "One": survey,
+            "Mixed": None,
+            "Every": None,
+        }
+        assert not any("projects" in w.config for w in Widget.objects.filter(dashboard__in=[one, mixed, every]))

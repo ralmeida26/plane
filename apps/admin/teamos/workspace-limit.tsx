@@ -4,12 +4,11 @@
  */
 
 import type { ReactNode } from "react";
-import Link from "next/link";
 import useSWR from "swr";
 import { API_BASE_URL } from "@plane/constants";
 
-/** GET and PATCH /api/teamos/instances/settings/ (apps/api/plane/teamos/instance.py). */
-export type TTeamosInstanceSettings = {
+/** GET /api/teamos/instances/workspace-limit/ (apps/api/plane/teamos/instance.py). */
+export type TTeamosWorkspaceLimit = {
   /** How many workspaces the installation may hold; 0 for no limit. */
   workspace_limit: number;
   /** How many it holds now. */
@@ -20,36 +19,26 @@ export type TTeamosInstanceSettings = {
   message: string | null;
 };
 
-export const TEAMOS_INSTANCE_SETTINGS = "TEAMOS_INSTANCE_SETTINGS";
-const SETTINGS_URL = `${API_BASE_URL}/api/teamos/instances/settings/`;
+const TEAMOS_WORKSPACE_LIMIT = "TEAMOS_WORKSPACE_LIMIT";
+const LIMIT_URL = `${API_BASE_URL}/api/teamos/instances/workspace-limit/`;
 
 /**
  * Asks our API with God mode's own session (Plane reads it for an address with "instances" in it). A
  * refusal is thrown as an Error with the server's reason.
  */
-async function call(method: "GET" | "PATCH", body?: object): Promise<TTeamosInstanceSettings> {
-  const response = await fetch(
-    SETTINGS_URL,
-    method === "GET"
-      ? { method, credentials: "include" }
-      : { method, credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
-  );
+async function readWorkspaceLimit(): Promise<TTeamosWorkspaceLimit> {
+  const response = await fetch(LIMIT_URL, { credentials: "include" });
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const said = data && typeof data === "object" && "error" in data ? data.error : null;
     throw new Error(typeof said === "string" && said ? said : `${response.status}: ${response.statusText}`);
   }
-  return data as TTeamosInstanceSettings;
+  return data as TTeamosWorkspaceLimit;
 }
-
-export const readInstanceSettings = () => call("GET");
-
-export const saveInstanceSettings = (changes: Partial<Pick<TTeamosInstanceSettings, "workspace_limit">> | object) =>
-  call("PATCH", changes);
 
 /** The workspace limit and where the installation stands, read once per page (SWR). */
 export function useTeamosWorkspaceLimit() {
-  const { data } = useSWR(TEAMOS_INSTANCE_SETTINGS, readInstanceSettings, { revalidateOnFocus: false });
+  const { data } = useSWR(TEAMOS_WORKSPACE_LIMIT, readWorkspaceLimit, { revalidateOnFocus: false });
   return data;
 }
 
@@ -62,10 +51,7 @@ export function TeamosWorkspaceLimitNote() {
       role="status"
       className="rounded-lg border border-subtle bg-layer-2 px-4 py-3 text-body-sm-regular text-secondary"
     >
-      {limit.message}{" "}
-      <Link href="/teamos" className="text-accent-primary hover:underline">
-        Change the limit in TeamOS settings.
-      </Link>
+      {limit.message}
     </p>
   );
 }

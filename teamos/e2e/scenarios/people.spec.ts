@@ -21,7 +21,8 @@ const KEYS = [
 type CompanyRole = { name: string; department: string; reports_to?: string };
 
 const fullName = (person: CompanyPerson) => `${person.first_name} ${person.last_name ?? ""}`.trim();
-const mayEdit = (person: ScenarioPerson) => person.expect.may["Edit the org chart"]?.[0] === "yes";
+/** Only the instance admin edits the org chart (permissions.py), whatever their role. */
+const mayEdit = (person: ScenarioPerson) => person.instance_admin === true;
 const roles = (scenario: Scenario) => scenario.company.roles as CompanyRole[];
 /** Who holds a role in the company setup. */
 const holder = (scenario: Scenario, role: string | undefined) => scenario.people.find((p) => role && p.role === role);
@@ -99,9 +100,8 @@ for (const key of KEYS) {
  * scenarios of this workspace read, stays as the company setup says.
  */
 test("People, added and changed by an editor", async ({ scenario, signedIn }) => {
-  const editor =
-    scenario.people.find((p) => mayEdit(p) && p.plane_role !== "admin") ?? scenario.people.find((p) => mayEdit(p));
-  if (!editor) throw new Error(`${scenario.company.id} has nobody who may edit the org chart.`);
+  const editor = scenario.people.find((p) => mayEdit(p));
+  if (!editor) throw new Error(`${scenario.company.id} has no instance admin, who alone edits the org chart.`);
   const outside = scenario.people.filter((p) => !p.role && p.key !== editor.key);
   const newcomer = outside.find((p) => p.plane_role === "member") ?? outside[0];
   if (!newcomer) throw new Error(`${scenario.company.id} has no member outside the chart to add.`);
@@ -155,9 +155,8 @@ test("People, added and changed by an editor", async ({ scenario, signedIn }) =>
  * dated later, so the chart of today stays as the company setup says.
  */
 test("People, a planned change and an end date, by an editor", async ({ scenario, signedIn }) => {
-  const editor =
-    scenario.people.find((p) => mayEdit(p) && p.plane_role !== "admin") ?? scenario.people.find((p) => mayEdit(p));
-  if (!editor) throw new Error(`${scenario.company.id} has nobody who may edit the org chart.`);
+  const editor = scenario.people.find((p) => mayEdit(p));
+  if (!editor) throw new Error(`${scenario.company.id} has no instance admin, who alone edits the org chart.`);
   const person = scenario.people.find((p) => p.role && p.key !== editor.key);
   const target = roles(scenario).find((r) => r.name !== person?.role);
   if (!person || !target) throw new Error(`${scenario.company.id} has nobody else in the chart to move.`);

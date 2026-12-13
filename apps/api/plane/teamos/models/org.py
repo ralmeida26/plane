@@ -85,11 +85,17 @@ class Department(WorkspaceModel):
 
 
 class Role(WorkspaceModel, PermissionFields):
-    """A job title in one department, on one level, reporting to one other role."""
+    """A job title (a designation) in one department, on one level, reporting to one other role.
+
+    Its name is unique in the company. deactivated_at: it can no longer be newly given to anyone, and those who
+    hold it keep it; retired_at: it is gone (only once nobody holds it), and its name is free again.
+    """
 
     department = models.ForeignKey(Department, on_delete=models.RESTRICT, related_name="roles")
     level = models.ForeignKey(Level, on_delete=models.RESTRICT, related_name="roles")
     name = models.CharField(max_length=255)
+    description = models.TextField(blank=True, default="")
+    deactivated_at = models.DateTimeField(null=True, blank=True)
     reports_to_role = models.ForeignKey(
         "self", on_delete=models.RESTRICT, null=True, blank=True, related_name="reporting_roles"
     )
@@ -104,11 +110,11 @@ class Role(WorkspaceModel, PermissionFields):
         constraints = [
             *PermissionFields.Meta.constraints,
             models.UniqueConstraint(
-                F("department"),
+                F("workspace"),
                 Lower("name"),
                 condition=Q(retired_at__isnull=True),
                 name="teamos_role_name_unique",
-                violation_error_message="This department already has a role with this name.",
+                violation_error_message="The company already has a role with this name.",
             ),
             models.CheckConstraint(
                 condition=Q(reports_to_role__isnull=True) | ~Q(reports_to_role=F("id")),

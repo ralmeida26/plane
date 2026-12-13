@@ -25,7 +25,7 @@ type Row = { id: string; name: string; origin: string; start_date: string | null
  * reaches our reactions through Plane's worker. An admin picks a new Tasks project and makes two task types, the
  * second following the first; a member makes a task of the first, starts it in Plane (it gets today as its start
  * date) and completes it (the task that follows is made). Then the admin runs the rules from the Admin page,
- * which the member sees only if they may edit the org chart; the Tasks page has no such button.
+ * which the member sees only if they may manage the company set-up; the Tasks page has no such button.
  * The types are retired, and the project archived, at the end.
  */
 test("The task rules react to Plane's own changes, and run on demand", async ({ scenario, signedIn }) => {
@@ -104,7 +104,7 @@ test("The task rules react to Plane's own changes, and run on demand", async ({ 
       )
       .toEqual([`Follow ${code} (chain)`]);
 
-    // Run from the Admin page, by whoever may edit the org chart.
+    // Run from the Admin page, by whoever may manage the company set-up.
     await admin.goto(`/${scenario.slug}/teamos/admin/`);
     await admin.getByRole("button", { name: "Run the rules now" }).click();
     await expect(
@@ -114,7 +114,7 @@ test("The task rules react to Plane's own changes, and run on demand", async ({ 
     await page.goto(`/${scenario.slug}/teamos/tasks/`);
     await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Run the rules now" })).toHaveCount(0);
-    if (member.expect.may["Edit the org chart"]?.[0] !== "yes") {
+    if (member.expect.may["Manage the company set-up"]?.[0] !== "yes") {
       await page.goto(`/${scenario.slug}/teamos/admin/`);
       await expect(page.getByText(/uses the Admin page\.$/)).toBeVisible();
       await expect(page.getByRole("button", { name: "Run the rules now" })).toHaveCount(0);

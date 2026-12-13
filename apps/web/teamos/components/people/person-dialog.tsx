@@ -301,7 +301,10 @@ export function PersonDialog({
                       placeholder="Choose a role"
                       value={form.roleId}
                       onValueChange={(value) => set({ roleId: value, reportsTo: MAP })}
-                      options={roles.map((r) => ({ value: r.id, label: `${r.name} · ${r.department.name}` }))}
+                      options={roles
+                        // A deactivated role is kept by those who hold it, and given to nobody new.
+                        .filter((r) => r.is_active !== false || r.id === person?.role?.id)
+                        .map((r) => ({ value: r.id, label: `${r.name} · ${r.department.name}` }))}
                     />
                     <SelectField<string>
                       label="Reports to"

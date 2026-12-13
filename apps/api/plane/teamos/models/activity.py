@@ -12,19 +12,7 @@ from django.db.models import F
 from django.db.models.functions import Lower
 
 from ..plane import Issue
-from .base import PLANE, TeamosModel, WorkspaceModel, one_of
-
-
-class InstanceSetting(TeamosModel):
-    """A setting of the whole installation, set in God mode (God mode › TeamOS), one row per key. A key
-    without a row has its default (workspaces.py has the workspace limit's)."""
-
-    key = models.CharField(max_length=255, unique=True)
-    value = models.JSONField()
-    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name=PLANE)
-
-    class Meta:
-        db_table = "teamos_instance_setting"
+from .base import PLANE, WorkspaceModel, one_of
 
 
 class AuditArea(models.TextChoices):

@@ -25,7 +25,7 @@ type Board = { id: string; name: string; widgets?: { title: string; width: numbe
 /**
  * Dashboards made of widgets (apps/api/plane/teamos/dashboards.py, widgets.py; apps/web/teamos/app/dashboards/).
  * An admin makes a project of their own with three work items, one overdue, then, from Plane's sidebar, a
- * dashboard shared with the workspace and two Number widgets on that project: all its work items (3) and the
+ * dashboard on that project, picked first, shared with the workspace, and two Number widgets: all its work items (3) and the
  * overdue ones (1). They arrange them (the second first, the other half the width), and the layout is kept. A member
  * who is in another project, not that one, opens the shared dashboard: the same widgets count nothing for them, and
  * say why, and they cannot change it. The owner removes a widget and deletes the dashboard; both projects are archived at the end.
@@ -87,18 +87,19 @@ test("Dashboards: made, shared and arranged, each viewer counting only what they
     await expect(page.getByRole("heading", { level: 1, name: "Dashboards" })).toBeVisible();
     await page.getByRole("button", { name: "New dashboard" }).click();
     const dialog = page.getByRole("dialog");
+    await dialog.getByRole("combobox", { name: "Project" }).click();
+    await page.getByRole("option", { name: `Dash ${code} (${code})` }).click();
     await dialog.getByRole("textbox", { name: "Name" }).fill(name);
     await dialog.getByRole("radio", { name: "Everyone in the workspace" }).click();
     await dialog.getByRole("button", { name: "Make the dashboard" }).click();
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     await expect(page.getByText("No widgets yet: add one with Add a widget.")).toBeVisible();
 
-    // Two Number widgets on that project: all its work items, and the overdue ones.
+    // Two Number widgets, counting the dashboard's project: all its work items, and the overdue ones.
     const widgets = page.getByRole("list", { name: "Widgets" });
     const addWidget = async (title: string, overdue: boolean, count: number) => {
       await page.getByRole("button", { name: "Add a widget" }).click();
       await dialog.getByRole("textbox", { name: "Title" }).fill(title);
-      await dialog.getByRole("checkbox", { name: `Dash ${code} (${code})` }).click();
       if (overdue) await dialog.getByRole("checkbox", { name: "Overdue only" }).click();
       await dialog.getByRole("button", { name: "Add the widget" }).click();
       await expect(toast(page, `Added "${title}"`)).toBeVisible();
@@ -133,7 +134,7 @@ test("Dashboards: made, shared and arranged, each viewer counting only what they
     const theirs = other.getByRole("list", { name: "Widgets" }).getByRole("listitem", { name: all });
     await expect(theirs.getByLabel(`${all}: 0`)).toBeVisible();
     await expect(
-      theirs.getByText("1 of its projects is not one of yours, so its work items are not counted here.")
+      theirs.getByText("The dashboard's project is not one of yours, so its work items are not counted here.")
     ).toBeVisible();
     await expect(other.getByRole("button", { name: "Add a widget" })).toHaveCount(0);
     await expect(other.getByRole("button", { name: `Remove ${all}` })).toHaveCount(0);

@@ -43,7 +43,6 @@ export const SHARING_NOTE: Record<TTeamosSharing, string> = {
 };
 
 const BLANK_FILTERS: TTeamosWidgetFilters = {
-  projects: [],
   state_groups: [],
   priorities: [],
   period: "all",
@@ -72,7 +71,7 @@ const defaultsOf = (kind: TTeamosWidgetKind | undefined): Record<string, unknown
 const toggled = (list: string[], item: string, on: boolean) =>
   on ? [...list.filter((x) => x !== item), item] : list.filter((x) => x !== item);
 
-/** What a widget counts, in words: "Todo, In progress · High · Last 30 days · in CLM". */
+/** What a widget counts, in words: "Todo, In progress · High · Last 30 days". Its project is the dashboard's. */
 export function describeFilters(config: TTeamosWidgetFilters, choices: TTeamosDashboardChoices): string {
   const parts: string[] = [];
   const measure = (config as TTeamosWidgetConfig).measure as TTeamosMeasure | undefined;
@@ -83,13 +82,7 @@ export function describeFilters(config: TTeamosWidgetFilters, choices: TTeamosDa
   if (config.assignee === "me") parts.push("Assigned to you");
   if (config.assignee === "nobody") parts.push("Assigned to nobody");
   if (config.overdue) parts.push("Overdue");
-  if (config.projects.length) {
-    const known = new Map(choices.projects.map((p) => [p.id, p.identifier]));
-    const named = config.projects.map((id) => known.get(id)).filter((x): x is string => Boolean(x));
-    const other = config.projects.length - named.length;
-    parts.push(`in ${[...named, ...(other ? [plural(other, "other project")] : [])].join(", ")}`);
-  } else parts.push("in all your projects");
-  return parts.join(" · ");
+  return parts.join(" · ") || "Every work item";
 }
 
 /** A widget's body: what it counts for the person looking, read when it is shown. */
@@ -128,9 +121,7 @@ export function WidgetBody({
           {data.note && <p className="text-body-xs-regular text-secondary">{data.note}</p>}
           {!data.note && data.hidden_projects > 0 && (
             <p className="text-body-xs-regular text-secondary">
-              {data.hidden_projects === 1
-                ? "1 of its projects is not one of yours, so its work items are not counted here."
-                : `${data.hidden_projects} of its projects are not yours, so their work items are not counted here.`}
+              The dashboard's project is not one of yours, so its work items are not counted here.
             </p>
           )}
         </div>
@@ -144,7 +135,10 @@ export function WidgetBody({
 
 /** Where a new dashboard may start: empty ("empty"), a template ("template:<id>") or a copy ("copy:<id>"), with
  * the name it suggests. */
-export type TDashboardStart = { id: string; label: string; description?: string; name?: string };
+export type TDashboardStart = { id: string; label: string; description?: string; name?: string; project?: string };
+
+/** The Project choice that means every project of whoever is looking. */
+const ALL_PROJECTS = "all";
 
 /** The start's part of a new dashboard's POST. */
 const startInput = (start: string): TTeamosDashboardInput =>
@@ -154,8 +148,8 @@ const startInput = (start: string): TTeamosDashboardInput =>
       ? { copy_of: start.slice("copy:".length) }
       : {};
 
-/** "New dashboard", "Make a copy" and "Edit the dashboard": where a new one starts, its name, what it is for, and
- * who sees it. */
+/** "New dashboard", "Make a copy" and "Edit the dashboard": its project first, where a new one starts, its name,
+ * what it is for, and who sees it. */
 export function DashboardDialog({
   open,
   dashboard,
@@ -176,22 +170,38 @@ export function DashboardDialog({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [sharing, setSharing] = useState<TTeamosSharing>("private");
+  const [project, setProject] = useState(ALL_PROJECTS);
   const [start, setStart] = useState("empty");
   useEffect(() => {
     if (!open) return;
     setName(dashboard?.name ?? starts.find((s) => s.id === firstStart)?.name ?? "");
     setDescription(dashboard?.description ?? "");
     setSharing(dashboard?.sharing ?? "private");
+    setProject(
+      dashboard ? (dashboard.project?.id ?? ALL_PROJECTS) : projectOf(starts.find((s) => s.id === firstStart))
+    );
     setStart(firstStart);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the starts are read when the dialog opens
   }, [open, dashboard, firstStart]);
   const owns = !dashboard || dashboard.mine;
+  const projectOptions = [
+    { value: ALL_PROJECTS, label: "All your projects" },
+    ...choices.projects.map((p) => ({ value: p.id, label: `${p.name} (${p.identifier})` })),
+    // A dashboard's project the person is not in (an admin keeping a shared one) stays a choice.
+    ...(dashboard?.project && !choices.projects.some((p) => p.id === dashboard.project?.id)
+      ? [{ value: dashboard.project.id, label: `${dashboard.project.name} (${dashboard.project.identifier})` }]
+      : []),
+  ];
+  const projectOf = (s: TDashboardStart | undefined) =>
+    s?.project && choices.projects.some((p) => p.id === s.project) ? s.project : ALL_PROJECTS;
   const picked = starts.find((s) => s.id === start);
   const pick = (value: string) => {
     const before = starts.find((s) => s.id === start);
     const next = starts.find((s) => s.id === value);
     // A name the person typed stays; one the last start suggested follows the new one.
     if (!name.trim() || name === before?.name) setName(next?.name ?? "");
+    // A copy counts the project of the dashboard it copies, when it is one of the person's.
+    if (project === projectOf(before)) setProject(projectOf(next));
     setStart(value);
   };
   return (
@@ -205,10 +215,26 @@ export function DashboardDialog({
           name,
           description: description.trim() || null,
           ...(owns && (!dashboard || sharing !== dashboard.sharing) ? { sharing } : {}),
+          ...(!dashboard || project !== (dashboard.project?.id ?? ALL_PROJECTS)
+            ? { project: project === ALL_PROJECTS ? null : project }
+            : {}),
           ...(dashboard ? {} : startInput(start)),
         })
       }
     >
+      <SelectField<string>
+        label="Project"
+        width="fit"
+        size="md"
+        value={project}
+        description={
+          project === ALL_PROJECTS
+            ? "Every widget counts the projects of whoever is looking."
+            : "Every widget counts this project. Someone who is not in it sees nothing counted."
+        }
+        onValueChange={(value) => setProject(value ?? ALL_PROJECTS)}
+        options={projectOptions}
+      />
       {!dashboard && starts.length > 1 && (
         <SelectField<string>
           label="Start from"
@@ -402,24 +428,6 @@ export function WidgetDialog({
       )}
       {kind?.filters !== false && (
         <>
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-1 text-body-sm-medium text-primary">Projects</legend>
-            <p className="text-body-xs-regular text-tertiary">
-              None chosen: every project of whoever is looking. A project someone is not in counts nothing for them.
-            </p>
-            {choices.projects.length === 0 && (
-              <p className="text-body-sm-regular text-secondary">You are not a member of any project yet.</p>
-            )}
-            {choices.projects.map((p) => (
-              <CheckboxField
-                key={p.id}
-                size="md"
-                label={`${p.name} (${p.identifier})`}
-                checked={config.projects.includes(p.id)}
-                onCheckedChange={(on) => setConfig({ projects: toggled(config.projects, p.id, on === true) })}
-              />
-            ))}
-          </fieldset>
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-body-sm-medium text-primary">States</legend>
             <p className="text-body-xs-regular text-tertiary">None chosen: every state.</p>

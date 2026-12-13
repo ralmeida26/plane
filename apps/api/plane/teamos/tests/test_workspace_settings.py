@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """The workspace's own settings (workspace_settings.py): read by every member, changed by an admin or a role
-that may edit the org chart, each change written to the audit trail."""
+that may manage the company set-up, each change written to the audit trail."""
 
 import pytest
 

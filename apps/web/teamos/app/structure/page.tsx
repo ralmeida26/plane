@@ -18,7 +18,7 @@ import { StructureRoles } from "@/teamos/components/structure/roles";
 import type { TRolesView } from "@/teamos/components/structure/roles";
 import { useTeamosStructure } from "@/teamos/hooks/use-teamos";
 
-/** The parts of the structure, for whoever may edit the org chart; everyone else has the Roles part alone. */
+/** The parts of the structure, for the instance admin, who alone edits the org chart; everyone else has the Roles part alone. */
 const PARTS = [
   ["roles", "Roles"],
   ["levels", "Levels"],
@@ -30,8 +30,8 @@ type TPart = (typeof PARTS)[number][0];
 const isPart = (value: string | null): value is TPart => PARTS.some(([part]) => part === value);
 
 /**
- * /:workspaceSlug/teamos/structure: the company's roles, as reporting lines or a list. Whoever may edit the
- * org chart also has its levels, departments, permissions and the log of changes, as tabs, and changes them;
+ * /:workspaceSlug/teamos/structure: the company's roles, as reporting lines or a list. The instance admin, who
+ * alone edits the org chart, also has its levels, departments, permissions and the log of changes, as tabs;
  * everyone else reads the Roles part alone. ?part= opens a tab (Roles when it is not one they have);
  * ?view=list shows the roles as a list.
  */
@@ -85,8 +85,7 @@ function StructurePage() {
           <>
             {!structure.can_edit && (
               <p className="max-w-2xl rounded-md border border-subtle bg-layer-1 px-3 py-2 text-body-sm-regular text-secondary">
-                {structure.edit_refusal} You can read the roles; someone whose role may edit the org chart, or a
-                workspace admin, keeps the levels, departments and permissions and changes them.
+                {structure.edit_refusal} You can read the roles; ask the instance admin for a change.
               </p>
             )}
             {!structure.can_edit && <div className="flex flex-col gap-3">{roles}</div>}

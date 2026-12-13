@@ -32,6 +32,12 @@ services:
       ENABLE_SIGNUP: ${ENABLE_SIGNUP:-0}
       ENABLE_EMAIL_PASSWORD: ${ENABLE_EMAIL_PASSWORD:-0}
       ENABLE_MAGIC_LINK_LOGIN: ${ENABLE_MAGIC_LINK_LOGIN:-1}
+      # The only address that may set up God mode on a new installation (plane/teamos/instance_setup.py). Empty:
+      # whoever opens /god-mode/ first, as in Plane. See teamos/deploy/README.md.
+      TEAMOS_ADMIN_EMAIL: ${TEAMOS_ADMIN_EMAIL:-}
+      # How many workspaces the installation may hold, 0 for no limit (plane/teamos/workspaces.py). After a change,
+      # recreate the api and run the migrator, which drops Plane's cached instance answer.
+      TEAMOS_MAX_WORKSPACES: ${TEAMOS_MAX_WORKSPACES:-1}
   worker:
     image: ${TEAMOS_REGISTRY:-local}/teamos-backend:${TEAMOS_RELEASE:-dev}
   beat-worker:

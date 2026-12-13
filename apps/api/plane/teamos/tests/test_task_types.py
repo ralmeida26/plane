@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 """Task types and intake templates (task_types.py, intake_templates.py): read by every member, kept by an
-admin or a role that may edit the org chart, each change in the audit trail."""
+admin or a role that may manage the company set-up, each change in the audit trail."""
 
 import pytest
 
@@ -68,8 +68,8 @@ class TestTaskTypes:
         refused = client_for(company["handler"]).post(TYPES, {"name": "Repair"}, format="json")
         assert refused.status_code == 403
         assert refused.json()["error"] == (
-            "You may not change task types: only an admin of the workspace, or a role that may edit the org chart, "
-            "changes them."
+            "You may not change task types: only an admin of the workspace, or a role that may manage the company "
+            "set-up, changes them."
         )
         assert client_for(company["admin"]).get(TYPES).json()["can_edit"] is True
 

@@ -93,7 +93,16 @@ export const StructureRoles = observer(function StructureRoles({
       {view === "lines" && <RoleLines workspaceSlug={workspaceSlug} structure={structure} />}
       {view === "list" && (
         <StructureTable
-          head={["Role", "Department", words.Level, "Reports to", "Held by", "Acting holder", ...(canEdit ? [""] : [])]}
+          head={[
+            "Role",
+            "Department",
+            words.Level,
+            "Reports to",
+            "Members",
+            "Held by",
+            "Acting holder",
+            ...(canEdit ? [""] : []),
+          ]}
           empty="No roles yet."
         >
           {roles.map((role) => (
@@ -102,11 +111,16 @@ export const StructureRoles = observer(function StructureRoles({
                 <span className="flex items-center gap-2">
                   {role.name}
                   {role.is_lead && <Badge variant="brand" size="sm" label="Lead role" />}
+                  {!role.is_active && <Badge variant="neutral" size="sm" label="Inactive" />}
                 </span>
+                {role.description && (
+                  <span className="block text-body-xs-regular text-tertiary">{role.description}</span>
+                )}
               </td>
               <td className={cell}>{departmentName(role.department_id)}</td>
               <td className={cell}>{levelName(role.level_id)}</td>
               <td className={cell}>{roleName(role.reports_to_role_id) ?? "No one"}</td>
+              <td className={cell}>{role.member_count}</td>
               <td className={cell}>
                 {role.holders.length ? (
                   role.holders.map((person) => person.full_name).join(", ")
@@ -127,12 +141,29 @@ export const StructureRoles = observer(function StructureRoles({
                       onClick={() => setEditing(role)}
                     />
                     <Button
+                      variant="secondary"
+                      size="sm"
+                      stretch="auto"
+                      label={role.is_active ? "Deactivate" : "Reactivate"}
+                      aria-label={`${role.is_active ? "Deactivate" : "Reactivate"} the role ${role.name}`}
+                      onClick={() =>
+                        void run(
+                          "patch",
+                          `roles/${role.id}/`,
+                          { is_active: !role.is_active },
+                          role.is_active
+                            ? `Deactivated the role "${role.name}": those who hold it keep it, and nobody new is given it.`
+                            : `Reactivated the role "${role.name}".`
+                        )
+                      }
+                    />
+                    <Button
                       variant="danger-outline"
                       size="sm"
                       stretch="auto"
-                      label="Retire"
-                      aria-label={`Retire the role ${role.name}`}
-                      onClick={() => void run("delete", `roles/${role.id}/`, {}, `Retired the role "${role.name}".`)}
+                      label="Delete"
+                      aria-label={`Delete the role ${role.name}`}
+                      onClick={() => void run("delete", `roles/${role.id}/`, {}, `Deleted the role "${role.name}".`)}
                     />
                   </RowActions>
                 </td>
@@ -148,6 +179,8 @@ export const StructureRoles = observer(function StructureRoles({
 
 type TRoleForm = {
   name: string;
+  description: string;
+  active: boolean;
   department: string | null;
   level: string | null;
   reportsTo: string;
@@ -169,7 +202,16 @@ function RoleDialog({
 }) {
   const { change } = useTeamosStructure();
   const existing = role && role !== "new" ? role : null;
-  const blank: TRoleForm = { name: "", department: null, level: null, reportsTo: NONE, acting: NONE, lead: false };
+  const blank: TRoleForm = {
+    name: "",
+    description: "",
+    active: true,
+    department: null,
+    level: null,
+    reportsTo: NONE,
+    acting: NONE,
+    lead: false,
+  };
   const [form, setForm] = useState<TRoleForm>(blank);
   useEffect(() => {
     if (!role) return;
@@ -177,6 +219,8 @@ function RoleDialog({
       existing
         ? {
             name: existing.name,
+            description: existing.description,
+            active: existing.is_active,
             department: existing.department_id,
             level: existing.level_id,
             reportsTo: existing.reports_to_role_id ?? NONE,
@@ -205,9 +249,11 @@ function RoleDialog({
     const reportsTo = form.reportsTo === NONE ? null : form.reportsTo;
     const acting = form.acting === NONE ? null : form.acting;
     const makeLead = form.lead && !leadsNow;
+    const description = form.description.trim();
     if (!existing) {
       await change(workspaceSlug, "post", "roles/", {
         name,
+        description,
         department_id: form.department,
         level_id: form.level,
         reports_to_role_id: reportsTo,
@@ -218,6 +264,8 @@ function RoleDialog({
     }
     const body: Record<string, unknown> = {};
     if (name !== existing.name) body.name = name;
+    if (description !== existing.description) body.description = description;
+    if (form.active !== existing.is_active) body.is_active = form.active;
     if (form.department !== existing.department_id) body.department_id = form.department;
     if (form.level !== existing.level_id) body.level_id = form.level;
     if (reportsTo !== existing.reports_to_role_id) body.reports_to_role_id = reportsTo;
@@ -242,6 +290,15 @@ function RoleDialog({
         required
         value={form.name}
         onChange={(event) => set({ name: event.target.value })}
+      />
+      <InputField
+        size="lg"
+        orientation="vertical"
+        name="description"
+        label="Short description"
+        description="What the job is, in a line. Optional."
+        value={form.description}
+        onChange={(event) => set({ description: event.target.value })}
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <SelectField<string>
@@ -294,6 +351,15 @@ function RoleDialog({
         disabled={leadsNow}
         onCheckedChange={(checked) => set({ lead: checked })}
       />
+      {existing && (
+        <CheckboxField
+          size="md"
+          label="Active"
+          description="An inactive role is kept by those who hold it, and cannot be given to anyone new."
+          checked={form.active}
+          onCheckedChange={(checked) => set({ active: checked })}
+        />
+      )}
     </StructureDialog>
   );
 }

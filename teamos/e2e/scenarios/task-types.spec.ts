@@ -4,19 +4,19 @@ type Answer = { status: number; body: Record<string, unknown> & { error?: string
 
 /**
  * Task types and intake templates, through the API (their pages come with the Admin page): someone who may
- * edit the org chart adds two types, one following the other on an answer, and an intake template that starts
+ * manage the company set-up adds two types, one following the other on an answer, and an intake template that starts
  * the first; each change is in the audit trail; a member reads them and is refused a change with the reason.
  * What the scenario added is retired at the end.
  */
-test("Task types and intake templates are kept by whoever may edit the org chart, with the audit trail", async ({
+test("Task types and intake templates are kept by whoever may manage the company set-up, with the audit trail", async ({
   scenario,
   signedIn,
 }) => {
   const editor =
-    scenario.people.find((p) => p.expect.may["Edit the org chart"]?.[0] === "yes" && p.plane_role !== "admin") ??
+    scenario.people.find((p) => p.expect.may["Manage the company set-up"]?.[0] === "yes" && p.plane_role !== "admin") ??
     scenario.people.find((p) => p.plane_role === "admin");
   const other = scenario.people.find(
-    (p) => p.plane_role !== "guest" && p.expect.may["Edit the org chart"]?.[0] === "no"
+    (p) => p.plane_role !== "guest" && p.expect.may["Manage the company set-up"]?.[0] === "no"
   );
   if (!editor || !other)
     throw new Error(`${scenario.company.id} needs someone who may edit the chart and someone who may not.`);
@@ -128,7 +128,7 @@ test("Task types and intake templates are kept by whoever may edit the org chart
     expect(seen.names).toEqual(expect.arrayContaining([`Inspection ${code}`, `Repair ${code}`]));
     expect(seen.status).toBe(403);
     expect(seen.error).toBe(
-      "You may not change intake templates: only an admin of the workspace, or a role that may edit the org chart, changes them."
+      "You may not change intake templates: only an admin of the workspace, or a role that may manage the company set-up, changes them."
     );
   } finally {
     // One after another: the intake template before the type it starts.

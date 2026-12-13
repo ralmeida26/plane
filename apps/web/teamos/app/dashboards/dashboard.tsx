@@ -108,6 +108,11 @@ export default function DashboardPage() {
                 {dashboard.description && (
                   <p className="text-body-sm-regular text-secondary">{dashboard.description}</p>
                 )}
+                <p className="text-body-sm-medium text-secondary">
+                  {dashboard.project
+                    ? `Counts ${dashboard.project.name} (${dashboard.project.identifier})`
+                    : "Counts all the projects of whoever is looking"}
+                </p>
                 <p className="text-body-xs-regular text-tertiary">
                   {dashboard.mine ? "Yours. " : `${dashboard.owner?.name ?? "Its owner left"}'s. `}
                   {dashboard.sharing === "workspace" ? SHARING_NOTE.workspace : SHARING_NOTE.private}
@@ -292,6 +297,7 @@ export default function DashboardPage() {
                   id: `copy:${dashboard.id}`,
                   label: `A copy of "${dashboard.name}"`,
                   name: `Copy of ${dashboard.name}`,
+                  project: dashboard.project?.id,
                   description: `A dashboard of your own with a copy of each of its ${widgets.length} widgets, which you then change as you like. This one stays as it is.`,
                 },
               ]}

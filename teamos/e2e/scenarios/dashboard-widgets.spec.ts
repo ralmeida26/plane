@@ -72,10 +72,12 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     ]);
     expect(items.map((m) => m.status)).toEqual([201, 201, 201]);
 
-    // A dashboard started from the "Work overview" template.
+    // A dashboard on the new project, picked first, started from the "Work overview" template.
     await page.goto(`/${scenario.slug}/teamos/dashboards/`);
     await page.getByRole("button", { name: "New dashboard" }).click();
     const dialog = page.getByRole("dialog");
+    await dialog.getByRole("combobox", { name: "Project" }).click();
+    await page.getByRole("option", { name: `${project} (${code})` }).click();
     await dialog.getByRole("combobox", { name: "Start from" }).click();
     await page.getByRole("option", { name: 'The template "Work overview"' }).click();
     await expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("Work overview");
@@ -83,6 +85,7 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     await dialog.getByRole("radio", { name: "Everyone in the workspace" }).click();
     await dialog.getByRole("button", { name: "Make the dashboard" }).click();
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(page.getByText(`Counts ${project} (${code})`)).toBeVisible();
     const widgets = page.getByRole("list", { name: "Widgets" });
     await expect(widgets.getByRole("listitem")).toHaveCount(11);
     const byState = widgets.getByRole("listitem", { name: "Work items by state" });
@@ -95,7 +98,7 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     ).toBeVisible();
     const id = page.url().split("/dashboards/")[1].replace(/\/$/, "");
 
-    // From the editor: a Bar chart by assignee, split by state, on the new project.
+    // From the editor: a Bar chart by assignee, split by state, counting the dashboard's project.
     await page.getByRole("button", { name: "Add a widget" }).click();
     await dialog.getByRole("combobox", { name: "Kind" }).click();
     await page.getByRole("option", { name: "Bar chart" }).click();
@@ -103,7 +106,6 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     await dialog.getByRole("combobox", { name: "Count by" }).click();
     await page.getByRole("option", { name: "Assignee" }).click();
     await dialog.getByRole("checkbox", { name: "Split each bar by state" }).click();
-    await dialog.getByRole("checkbox", { name: `${project} (${code})` }).click();
     await dialog.getByRole("button", { name: "Add the widget" }).click();
     await expect(toast(page, `Added "Workload ${code}"`)).toBeVisible();
     const workload = widgets.getByRole("listitem", { name: `Workload ${code}` });
@@ -115,10 +117,9 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     await expect(counts(nameOf(member))).toHaveText([nameOf(member), "1", "0", "0", "0", "0", "1"]);
     await expect(counts("Unassigned")).toHaveText(["Unassigned", "0", "0", "0", "1", "0", "1"]);
 
-    // The other kinds, on the same project, added through the API.
-    const only = { projects: [projectId] };
+    // The other kinds, added through the API, count the same project.
     const add = async (kind: string, title: string, config: object) => {
-      const answer = await call(page, "POST", `${base}${id}/widgets/`, { kind, title, config: { ...only, ...config } });
+      const answer = await call(page, "POST", `${base}${id}/widgets/`, { kind, title, config });
       expect(answer.status).toBe(201);
     };
     await add("table", `Table ${code}`, { rows: "project" });
@@ -158,6 +159,7 @@ test("Dashboard widgets: the kinds, a template and a copy", async ({ scenario, s
     await other.getByRole("button", { name: "Make a copy" }).click();
     const theirDialog = other.getByRole("dialog");
     await expect(theirDialog.getByRole("textbox", { name: "Name" })).toHaveValue(`Copy of ${name}`);
+    await expect(theirDialog.getByRole("combobox", { name: "Project" })).toContainText(`${project} (${code})`);
     await theirDialog.getByRole("button", { name: "Make the dashboard" }).click();
     await expect(toast(other, `Made the dashboard "Copy of ${name}"`)).toBeVisible();
     await expect(other.getByRole("heading", { level: 1, name: `Copy of ${name}` })).toBeVisible();

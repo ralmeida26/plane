@@ -194,7 +194,7 @@ def require_edit(access, project, issue):
 def rows_of(issue):
     return list(
         FieldValue.objects.filter(issue=issue)
-        .select_related("field", "value_option", "value_user")
+        .select_related("field", "field__workspace", "value_option", "value_user")
         .order_by("created_at", "field__label")
     )
 

@@ -22,7 +22,7 @@ const PERMISSIONS: [TTeamosPermission, string][] = [
   ["can_create_projects", "Create projects"],
   ["can_assign", "Assign work"],
   ["can_reassign", "Reassign work"],
-  ["can_edit_chart", "Edit the org chart"],
+  ["can_edit_chart", "Manage the company set-up"],
 ];
 
 const SOURCE: Record<TTeamosPermissionSource, string> = {

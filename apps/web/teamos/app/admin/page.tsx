@@ -28,7 +28,7 @@ const isTab = (value: string | null): value is TTab => TABS.some(([tab]) => tab 
 
 /**
  * /:workspaceSlug/teamos/admin: where the company's set-up is kept, for an admin of the workspace or a role that
- * may edit the org chart: the Tasks project and the scheduled rules, the task types, the intake templates, the
+ * may manage the company set-up: the Tasks project and the scheduled rules, the task types, the intake templates, the
  * settings, and the audit log. Rebuilt from test-plane's static/admin.html.
  */
 function AdminPage() {
@@ -70,7 +70,7 @@ function AdminPage() {
             className="flex max-w-2xl flex-col gap-1 rounded-md border border-subtle bg-layer-1 px-3 py-2 text-body-sm-regular text-secondary"
           >
             <span className="text-body-sm-medium text-primary">
-              Only an admin of the workspace, or a role that may edit the org chart, uses the Admin page.
+              Only an admin of the workspace, or a role that may manage the company set-up, uses the Admin page.
             </span>
             <span>
               It is where the task set-up, task types, intake templates and settings are kept. Ask one of them when

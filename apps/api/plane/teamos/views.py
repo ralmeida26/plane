@@ -49,12 +49,13 @@ class MyAccessEndpoint(WorkspaceEndpoint):
 
 
 class AuditEndpoint(WorkspaceEndpoint):
-    """GET /api/teamos/workspaces/<slug>/audit/: the audit trail, newest first, for whoever may edit
-    the org chart: our own rows with Plane's history of the Tasks project (area "tickets"). Query: area, entity,
-    from, to, q, before, limit (audit.trail)."""
+    """GET /api/teamos/workspaces/<slug>/audit/: the audit trail, newest first, for whoever may manage the
+    company set-up, and for the instance admin (the Structure page's Logs): our own rows with Plane's history
+    of the Tasks project (area "tickets"). Query: area, entity, from, to, q, before, limit (audit.trail)."""
 
     def get(self, request, slug):
-        self.access.require("can_edit_chart")
+        if not self.access.edits_chart:
+            self.access.require("can_edit_chart")
         entries, next_before = audit.trail(self.access.workspace, request.query_params)
         return Response({"entries": entries, "next_before": next_before}, status=status.HTTP_200_OK)
 
@@ -101,7 +102,7 @@ class InstanceAdminsEndpoint(WorkspaceEndpoint):
             {
                 "user_ids": members.instance_admins_of(self.access.workspace),
                 # Whether the signed-in user is the super user, who alone invites, promotes and changes admins.
-                "is_super_user": members.is_instance_admin(request.user.id),
+                "is_super_user": self.access.edits_chart,
             },
             status=status.HTTP_200_OK,
         )
@@ -119,7 +120,7 @@ class MemberReactivate(WorkspaceEndpoint):
 class SettingsEndpoint(WorkspaceEndpoint):
     """GET, PATCH /api/teamos/workspaces/<slug>/settings/: the workspace's own settings, each with its value,
     default, label and limits, and the company's word for a level (workspace_settings.py). Every member reads
-    them; an admin of the workspace or a role that may edit the org chart changes them, and each change is
+    them; an admin of the workspace or a role that may manage the company set-up changes them, and each change is
     written to the audit trail."""
 
     def get(self, request, slug):

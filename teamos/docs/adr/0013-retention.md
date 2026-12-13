@@ -19,7 +19,7 @@ A setting per kind (`workspace_settings.py`): `notification_days` (90), `deliver
 
 Settled without the owner:
 
-- **The audit trail is kept by default**, and only an admin of the workspace changes `audit_days` (the settings' `admin_only`): it is the company's record of who changed what, and a role that may edit the org chart, who changes the other settings, should not be able to erase it. Removing audit rows writes one audit row, by the System, saying how many and from when.
+- **The audit trail is kept by default**, and only an admin of the workspace changes `audit_days` (the settings' `admin_only`): it is the company's record of who changed what, and a role that may manage the company set-up, who changes the other settings, should not be able to erase it. Removing audit rows writes one audit row, by the System, saying how many and from when.
 - **The cut is the start of the workspace's day**, `days` days back, so a row is kept for whole days and the five-minute passes of one day all cut at the same moment: the first removes what came of age, the rest find nothing, and the audit trail gets at most one "Removed …" row a day once the backlog is gone. A pass removes at most `BATCH` (5000) rows of each kind; the rest go on the next pass.
 - **An overdue notice is kept while its work item is open.** The overdue rule tells once per task and deadline by finding its notification; removed while the task is still overdue, it would tell again. Every other kind is sent once, by an event or on one day, so its removal sends nothing again.
 - **Read or not**, a notification goes at its age.

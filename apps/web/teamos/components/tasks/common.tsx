@@ -8,6 +8,7 @@ import { SelectField } from "@makeplane/propel/components/select-field";
 import { renderFormattedDate } from "@plane/utils";
 import { TeamosTasksService } from "@/teamos/services/tasks.service";
 import type { TTeamosTaskPerson, TTeamosTaskView, TTeamosTasksMeta, TTeamosTemplateField } from "@/teamos/types";
+import { inputType } from "@/teamos/components/field-input";
 
 export const tasksService = new TeamosTasksService();
 
@@ -95,7 +96,7 @@ export function FieldInputs({
             orientation="vertical"
             name={`field-${field.key}`}
             label={label}
-            type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+            type={inputType(field.type)}
             value={value}
             onChange={(event) => onChange(field.key, event.target.value)}
           />

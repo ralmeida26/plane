@@ -11,7 +11,7 @@ when one is completed (or cancelled), a task of each matching transition's type 
 one answer of a choice field. Its schedules make a task of it every so many days, weeks, months or years.
 
 Every member of the workspace reads the types (the Tasks page offers them); an admin of the workspace, or a
-role that may edit the org chart, adds, changes and retires them, each change in the audit trail (area
+role that may manage the company set-up, adds, changes and retires them, each change in the audit trail (area
 "settings"). Running the transitions and schedules comes with the task rules; the Plane label that shows a
 type in Plane's own lists comes with the Tasks project.
 """
@@ -59,7 +59,7 @@ def can_edit(access):
 def require_edit(access, what="task types"):
     if not can_edit(access):
         raise TeamosError(
-            f"You may not change {what}: only an admin of the workspace, or a role that may edit the org chart, "
+            f"You may not change {what}: only an admin of the workspace, or a role that may manage the company set-up, "
             "changes them.",
             code="not_allowed",
             status=403,

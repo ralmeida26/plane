@@ -186,8 +186,8 @@ test("Survey jobs: turned on, picked, submitted and released, with their refusal
       new RegExp(`^Released ${code}-3: back to Todo; .+ unassigned\\.$`)
     );
 
-    // The Survey KPI is an ordinary dashboard: widgets with measures, pointed at the survey project.
-    const board = await call(admin, "POST", boards, { name: `Survey KPI ${code}` });
+    // The Survey KPI is an ordinary dashboard on the survey project: widgets with measures.
+    const board = await call(admin, "POST", boards, { name: `Survey KPI ${code}`, project: projectId });
     expect(board.status).toBe(201);
     boardId = (board.body as { dashboard: { id: string } }).dashboard.id;
     await admin.goto(`/${scenario.slug}/teamos/dashboards/${boardId}/`);
@@ -199,7 +199,6 @@ test("Survey jobs: turned on, picked, submitted and released, with their refusal
     await editor.getByRole("checkbox", { name: "Compare with the period before" }).click();
     await editor.getByRole("combobox", { name: "Period" }).click();
     await admin.getByRole("option", { name: "Last 7 days" }).click();
-    await editor.getByRole("checkbox", { name: `Surveys ${code} (${code})` }).click();
     await editor.getByRole("button", { name: "Add the widget" }).click();
     const widgets = admin.getByRole("list", { name: "Widgets" });
     const completed = widgets.getByRole("listitem", { name: "Surveys completed" });
@@ -210,7 +209,6 @@ test("Survey jobs: turned on, picked, submitted and released, with their refusal
       kind: "table",
       title: "By surveyor",
       config: {
-        projects: [projectId],
         period: "7d",
         rows: "assignee",
         columns: "measures",

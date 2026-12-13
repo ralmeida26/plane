@@ -29,7 +29,7 @@ export const SETTING_LABELS: Record<TTeamosSetting, string> = {
   can_create_projects: "Create projects",
   can_assign: "Assign work",
   can_reassign: "Reassign work",
-  can_edit_chart: "Edit the org chart",
+  can_edit_chart: "Manage the company set-up",
   assign_scope: "Assigns to",
   visibility_scope: "Sees",
   assign_departments: "Named departments",

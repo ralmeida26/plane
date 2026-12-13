@@ -3,10 +3,10 @@
 
 """People: who is in the company's org chart, in which role, and who their manager is.
 
-Every member of the workspace reads the people in the chart and their profiles; whoever may edit the
-org chart adds people and changes them. Adding or moving someone has a review step: the same request
-with ?review=1 checks everything the save would check and answers where the person lands and who their
-manager will be, and saves nothing. A save writes its audit row and the person's history row in one
+Every member of the workspace reads the people in the chart and their profiles; only the instance
+admin (who alone edits the org chart) adds people and changes them. Adding or moving someone has a review
+step: the same request with ?review=1 checks everything the save would check and answers where the person
+lands and who their manager will be, and saves nothing. A save writes its audit row and the person's history row in one
 transaction, and answers with the person's profile.
 
 A move dated after today is kept as a planned move, and the scheduled job "apply planned moves" (jobs.py)
@@ -16,7 +16,9 @@ them in the chart, and to whoever may edit it.
 
 A person is added from the members of the workspace who are not in the chart yet (parked logins), whose
 login is linked to them at once, or with the email of someone invited to the workspace, whose login is
-linked when they join (logins.py). Their picture is their login's own profile picture in Plane.
+linked when they join (logins.py). Someone new is invited and placed in one save, from God mode's People
+page (instance.py, which sends the same request with invite_role): the save sends them Plane's invitation
+(invitations.send_new). Their picture is their login's own profile picture in Plane.
 
 Rebuilt from test-plane's org/orgchart.py (the people endpoints, apply_due_changes and cancel-pending)
 and rolemap.py (preview_person).
@@ -29,7 +31,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
-from . import audit, jobs
+from . import audit, invitations, jobs
 from .logins import check_email, check_login, login_state, lower, members_of, name_of, waiting
 from .models import Person, PersonHistory, Role
 from .models.org import HistoryKind
@@ -51,6 +53,39 @@ UNPLACED = {
     "manager": None,
     "notes": ["Their role has been retired since they left, so they have no place in the chart."],
 }
+
+
+# ---- what a person can be given -----------------------------------------------------------------
+def role_options(rm):
+    """The roles a person can be given, by department, then level, then name."""
+    rank = {level_id: level["rank"] for level_id, level in rm.levels.items()}
+    roles = sorted(
+        rm.roles.values(),
+        key=lambda r: (rm.departments[r["department_id"]]["name"].lower(), rank[r["level_id"]], r["name"].lower()),
+    )
+    return [
+        {
+            "id": r["id"],
+            "name": r["name"],
+            "department": {"id": r["department_id"], "name": rm.departments[r["department_id"]]["name"]},
+            "level": {"id": r["level_id"], "name": rm.level_name(r["level_id"]), "rank": rank[r["level_id"]]},
+            "reports_to_role_id": r["reports_to_role_id"] if r["reports_to_role_id"] in rm.roles else None,
+            "is_active": not r.get("deactivated_at"),
+        }
+        for r in roles
+    ]
+
+
+def level_options(rm):
+    """The levels, top first."""
+    levels = sorted(rm.levels.values(), key=lambda level: level["rank"])
+    return [{"id": level["id"], "name": level["name"], "rank": level["rank"]} for level in levels]
+
+
+def department_options(rm):
+    """The departments, each with its path from the top ("Operations › Claims"), in the order of their paths."""
+    out = [{"id": d_id, "name": d["name"], "path": rm.department_path(d_id)} for d_id, d in rm.departments.items()]
+    return sorted(out, key=lambda d: [part.lower() for part in d["path"]])
 
 
 # ---- reading the request ------------------------------------------------------------------------
@@ -78,7 +113,7 @@ class People:
         self.today = workspace_today(workspace)
         self.rolemap = rolemap or RoleMap.load(workspace.id, self.today)
         self.members = members_of(workspace)
-        self.can_edit = access.can("can_edit_chart")
+        self.can_edit = access.edits_chart
         me = next((p for p in self.rolemap.people.values() if p["user_id"] == access.user.id), None)
         self.me_id = me["id"] if me else None
 
@@ -154,32 +189,14 @@ class People:
         )
         out = {
             "can_edit": self.can_edit,
-            "edit_refusal": self.access.refusal("can_edit_chart"),
+            "edit_refusal": self.access.chart_refusal(),
             "today": self.today,
             # Who reads it, in the chart or not (a parked login, or a workspace admin outside the chart).
             "me_id": self.me_id,
             "people": [self.view(p) for p in people],
         }
         if self.can_edit:
-            rank = {level_id: level["rank"] for level_id, level in rm.levels.items()}
-            roles = sorted(
-                rm.roles.values(),
-                key=lambda r: (
-                    rm.departments[r["department_id"]]["name"].lower(),
-                    rank[r["level_id"]],
-                    r["name"].lower(),
-                ),
-            )
-            out["roles"] = [
-                {
-                    "id": r["id"],
-                    "name": r["name"],
-                    "department": {"id": r["department_id"], "name": rm.departments[r["department_id"]]["name"]},
-                    "level": {"id": r["level_id"], "name": rm.level_name(r["level_id"]), "rank": rank[r["level_id"]]},
-                    "reports_to_role_id": r["reports_to_role_id"] if r["reports_to_role_id"] in rm.roles else None,
-                }
-                for r in roles
-            ]
+            out["roles"] = role_options(rm)
             linked = {p["user_id"] for p in rm.people.values() if p["user_id"]}
             people_by_id = rm.people
             out["planned_moves"] = [
@@ -242,6 +259,37 @@ class People:
             "reports": [self.view(p, full=False) for p in sorted(rm.reports_of(person["id"]), key=by_name)],
             "team": [self.view(p, full=False) for p in sorted(team, key=by_name) if p["id"] != person["id"]],
             **self.history_part(person),
+        }
+
+    def line(self, person):
+        """A person's reporting line: the roles above them, nearest first up to the top, each with who
+        holds it today (chain), and the people who report to them directly (direct_reports). The chain
+        starts at the role they report to: their own reporting role when they have one, else their role's."""
+        rm = self.rolemap
+        reporting = rm.reporting_role_id(person) if person["role_id"] in rm.roles else None
+        chain = []
+        for role in rm.line_from(reporting):
+            department = rm.departments[role["department_id"]]
+            acting = rm.active.get(role["acting_person_id"])
+            chain.append(
+                {
+                    "role": {"id": role["id"], "name": role["name"]},
+                    "level": {
+                        "id": role["level_id"],
+                        "name": rm.level_name(role["level_id"]),
+                        "rank": rm.rank(role["id"]),
+                    },
+                    "department": {"id": department["id"], "name": department["name"]},
+                    "holders": [self.view(p, full=False) for p in rm.holders(role["id"])],
+                    "acting_person": self.view(acting, full=False) if acting else None,
+                }
+            )
+        manager = self.manager_of(person)
+        return {
+            "person": self.view(person, full=False),
+            "manager": self.view(manager, full=False) if manager else None,
+            "chain": chain,
+            "direct_reports": [self.view(p, full=False) for p in sorted(rm.reports_of(person["id"]), key=by_name)],
         }
 
     def history_part(self, person):
@@ -358,9 +406,24 @@ def apply_planned_moves(workspace, today):
 
 
 # ---- the views ----------------------------------------------------------------------------------
+# What a workspace admin may send when they only give someone a role (AXX-92): no reporting line of their own and
+# no start date, which change the chart and stay the instance admin's.
+ASSIGNING_FIELDS = {"user_id", "email", "full_name", "role_id", "invite_role", "reports_to_role_id"}
+
+
+def only_assigning(body, allowed=ASSIGNING_FIELDS):
+    """The body gives a role and nothing an editor of the chart alone may change."""
+    return set(body) <= allowed and body.get("reports_to_role_id") in (None, "")
+
+
 class PeopleEndpoint(WorkspaceEndpoint):
-    def editing(self):
-        self.access.require("can_edit_chart")
+    def editing(self, assigning=False):
+        """The workspace and its role map, once the user may change them: the instance admin; or, when the
+        change only gives someone a role (assigning), an admin of the workspace too."""
+        if assigning:
+            self.access.require_designation_assigner()
+        else:
+            self.access.require_chart_editor()
         workspace = self.access.workspace
         return workspace, RoleMap.load(workspace.id, workspace_today(workspace))
 
@@ -370,9 +433,11 @@ class PeopleEndpoint(WorkspaceEndpoint):
             raise invalid(None, "There is no such person in this workspace's chart.", "not_found", 404)
         return person
 
-    def placing(self, body, rolemap, role_id, reports_to, person_id=None):
+    def placing(self, body, rolemap, role_id, reports_to, person_id=None, current_role_id=None):
         """The review of where a person lands; a reporting role that says what the role map says is
-        stored as none, so the person keeps following the role map."""
+        stored as none, so the person keeps following the role map. A deactivated role is refused unless
+        they already hold it (current_role_id)."""
+        rule(rolemap.check_assignable, role_id, current_role_id)
         preview = rule(rolemap.preview_person, role_id, reports_to, person_id)
         if reports_to == preview["default_reports_to_role_id"]:
             reports_to = None
@@ -402,8 +467,10 @@ class PeopleEndpoint(WorkspaceEndpoint):
 class PeopleList(PeopleEndpoint):
     """GET .../people/: the people in the chart, and for an editor the roles and the members who can be
     added (can_be_added: the parked logins; invited: the invitations nobody in the chart has). POST
-    .../people/: add a person. Body: user_id (a member not in the chart) or email (a member's, or that of
-    someone invited), full_name (a member's name in Plane when left out), role_id, reports_to_role_id
+    .../people/: add a person. Body:
+    user_id (a member not in the chart) or email (a member's, or that of someone invited; with invite_role,
+    Plane's role for someone new, the save invites them too: God mode's People page sends it, and only a
+    workspace admin may), full_name (a member's name in Plane when left out), role_id, reports_to_role_id
     (only to differ from the role map), start_date (today when left out). ?review=1 checks it and answers
     {"review": …}."""
 
@@ -412,13 +479,18 @@ class PeopleList(PeopleEndpoint):
 
     @transaction.atomic
     def post(self, request, slug):
-        workspace, rolemap = self.editing()
         body = body_of(request)
+        workspace, rolemap = self.editing(assigning=only_assigning(body))
         members = members_of(workspace)
         user_id = id_in(body, "user_id")
+        invite = None
         if user_id is not None:
             user = check_login(rolemap, user_id, members=members)
             email, _ = check_email(workspace, rolemap, user.email, members=members)
+        elif body.get("invite_role") is not None:
+            # Someone new: invited in this save, and their login linked when they join.
+            invite = invitations.check_new(workspace, request.user, body.get("email"), body.get("invite_role"))
+            email, user = check_email(workspace, rolemap, invite[0], members=members, inviting=True)
         elif body.get("email"):
             email, user = check_email(workspace, rolemap, body.get("email"), members=members)
             if user is not None:
@@ -446,9 +518,21 @@ class PeopleList(PeopleEndpoint):
                         "starts_on": start if start > rolemap.today else None,
                         "email": email,
                         "login": name_of(user) if user else None,
+                        "invitation": (
+                            {
+                                "email": email,
+                                "access": invitations.ACCESS[invite[1]],
+                                "valid_days": invitations.VALID_DAYS,
+                            }
+                            if invite
+                            else None
+                        ),
                     }
                 }
             )
+
+        if invite:
+            invitations.send_new(workspace, request, *invite)
 
         person = Person.objects.create(
             workspace=workspace,
@@ -469,6 +553,7 @@ class PeopleList(PeopleEndpoint):
             f'Added {name} as "{preview["role"]["name"]}" in "{preview["department"]["name"]}", '
             + (f"manager {manager['full_name']}" if manager else "reporting to no one")
             + (f", starting on {start.isoformat()}" if start > rolemap.today else "")
+            + (f"; invited {email} as {invitations.ACCESS[invite[1]]}" if invite else "")
             + ("" if user else f"; their login is linked when {email} joins the workspace"),
             after={"full_name": name, "role": preview["role"]["name"], "start_date": start.isoformat(), "email": email},
         )
@@ -490,10 +575,10 @@ class PersonDetail(PeopleEndpoint):
 
     @transaction.atomic
     def patch(self, request, slug, person_id):
-        workspace, rolemap = self.editing()
+        body = body_of(request)
+        workspace, rolemap = self.editing(assigning=only_assigning(body, {"role_id"}))
         today = rolemap.today
         person = self.person(rolemap, person_id)
-        body = body_of(request)
         fields, notes = {}, []
         if "full_name" in body:
             fields["full_name"] = name_in(body, "full_name", PERSON_NAME_LIMIT, "person")
@@ -554,7 +639,7 @@ class PersonDetail(PeopleEndpoint):
         if old_role and old_reports_to == old_role["reports_to_role_id"]:
             old_reports_to = None
         if placing:
-            preview, reports_to = self.placing(body, rolemap, role_id, reports_to, person["id"])
+            preview, reports_to = self.placing(body, rolemap, role_id, reports_to, person["id"], person["role_id"])
         else:
             preview = current_place(rolemap, person)
             if preview is None and end_changed and (end is None or end > today):
@@ -649,6 +734,18 @@ class PersonDetail(PeopleEndpoint):
                 after={key: text(value) for key, value in changed.items()},
             )
         return self.answer(person["id"])
+
+
+class PersonLine(PeopleEndpoint):
+    """GET .../people/<id>/line/: the person's reporting line (People.line): the chain of roles above
+    them with who holds each, and their direct reports. Every member reads it, for whoever they may see."""
+
+    def get(self, request, slug, person_id):
+        people = People(self.access)
+        person = people.rolemap.people.get(person_id)
+        if not person or not people.visible(person):
+            raise invalid(None, "There is no such person in this workspace's chart.", "not_found", 404)
+        return Response(people.line(person), status=status.HTTP_200_OK)
 
 
 class Chart(PeopleEndpoint):

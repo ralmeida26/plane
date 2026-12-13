@@ -8,6 +8,10 @@ their own, as many as they need (MAX_DASHBOARDS), keeps one private or shares it
 arranges its widgets: their order, width and height. A shared dashboard shows each person their own figures
 (widgets.py), so sharing one shares how it is laid out, never what the viewer may not read.
 
+A dashboard counts one project, picked first when it is made (and changed later in its settings), or all the
+projects of whoever is looking: its widgets count that project and do not pick their own. A member picks a project
+they are in.
+
 A new dashboard starts empty, from a template (dashboard_templates.py: test-plane's Dashboard is one) or as a
 copy of a dashboard the member sees, whose widgets it copies; either way it is then theirs to change.
 
@@ -43,8 +47,10 @@ SHARING_WORDS = {Sharing.PRIVATE: "Only me", Sharing.WORKSPACE: "Everyone in the
 
 # ---- who sees and changes what ----------------------------------------------------------------------
 def seen_by(access):
-    return Dashboard.objects.filter(workspace=access.workspace).filter(
-        Q(owner=access.user) | Q(sharing=Sharing.WORKSPACE)
+    return (
+        Dashboard.objects.select_related("project")
+        .filter(workspace=access.workspace)
+        .filter(Q(owner=access.user) | Q(sharing=Sharing.WORKSPACE))
     )
 
 
@@ -88,12 +94,19 @@ def widget_dict(widget):
     }
 
 
+def project_dict(project):
+    if project is None:
+        return None
+    return {"id": project.id, "name": project.name, "identifier": project.identifier}
+
+
 def dashboard_dict(access, dashboard, with_widgets=False, widget_count=None):
     out = {
         "id": dashboard.id,
         "name": dashboard.name,
         "description": dashboard.description or "",
         "sharing": dashboard.sharing,
+        "project": project_dict(dashboard.project),
         "owner": {"id": dashboard.owner_id, "name": person_name(dashboard.owner)} if dashboard.owner else None,
         "mine": dashboard.owner_id == access.user.id,
         "can_edit": may_edit(access, dashboard),
@@ -111,7 +124,7 @@ def dashboard_dict(access, dashboard, with_widgets=False, widget_count=None):
 
 def editor_choices(access):
     """What the dashboard and widget editors offer: the kinds, sizes, sharing, the filters' choices, and the
-    projects the person looking is a member of."""
+    projects the person looking is a member of, for the dashboard's project."""
     return {
         "kinds": widgets.kinds_list(),
         "widths": list(WIDTHS),
@@ -142,6 +155,28 @@ def dashboard_name(access, body, current=None):
         whose = "You already have" if owner == access.user else "Its owner already has"
         raise invalid("name", f'{whose} a dashboard called "{name}".', status=409, code="taken")
     return name
+
+
+def project_of(access, body, current=None):
+    """The dashboard's project, checked: one the person is a member of, or none (null): all the projects of
+    whoever is looking. A dashboard's current project is kept as it is, even by an admin who is not in it."""
+    value = body.get("project")
+    if value in (None, ""):
+        return None
+    try:
+        project_id = uuid.UUID(str(value))
+    except ValueError:
+        raise invalid("project", "Project: the id of a project you are a member of, or null for all of them.") from None
+    if current is not None and current.project_id == project_id:
+        return current.project
+    project = widgets.visible_projects(access.user, access.workspace).filter(id=project_id).first()
+    if project is None:
+        raise invalid(
+            "project",
+            "Project: choose one of your projects. This one is not in the workspace, is archived, or you are not a "
+            "member of it.",
+        )
+    return project
 
 
 def sharing_of(body, default=Sharing.PRIVATE):
@@ -211,10 +246,16 @@ def add_dashboard(access, body):
     name = dashboard_name(access, body)
     description = a_text(body, "description", "What the dashboard is for", DESCRIPTION_LIMIT)
     sharing = sharing_of(body)
+    project = project_of(access, body)
     rows = starting_widgets(access, body)
     with transaction.atomic():
         dashboard = Dashboard.objects.create(
-            workspace=access.workspace, owner=access.user, name=name, description=description, sharing=sharing
+            workspace=access.workspace,
+            owner=access.user,
+            name=name,
+            description=description,
+            sharing=sharing,
+            project=project,
         )
         Widget.objects.bulk_create(
             Widget(
@@ -274,6 +315,8 @@ def change_dashboard(access, dashboard_id, body):
                     "Only the dashboard's owner shares it or makes it private.", code="not_allowed", status=403
                 )
             dashboard.sharing = sharing_of(body)
+        if "project" in body:
+            dashboard.project = project_of(access, body, dashboard)
         if "layout" in body:
             arrange(dashboard, body["layout"])
         dashboard.save()
@@ -348,7 +391,8 @@ def widget_data(access, dashboard_id, widget_id):
 # ---- the endpoints ----------------------------------------------------------------------------------
 class DashboardList(WorkspaceEndpoint):
     """GET, POST /api/teamos/workspaces/<slug>/dashboards/: the dashboards the caller sees (and the templates),
-    and a new one: empty, from a template ("template") or a copy of one they see ("copy_of")."""
+    and a new one, on a project ("project", null: all the viewer's): empty, from a template ("template") or a copy
+    of one they see ("copy_of")."""
 
     def get(self, request, slug):
         return Response(list_dashboards(self.access), status=status.HTTP_200_OK)

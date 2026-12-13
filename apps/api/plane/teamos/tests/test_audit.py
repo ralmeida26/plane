@@ -158,7 +158,7 @@ class TestReadingTheTrail:
         response = client_for(harbour["member"]).get(URL)
         assert response.status_code == 403
         assert response.json() == {
-            "error": "You may not edit the org chart: you are not in this workspace's org chart.",
+            "error": "You may not manage the company set-up: you are not in this workspace's org chart.",
             "code": "not_allowed",
         }
 

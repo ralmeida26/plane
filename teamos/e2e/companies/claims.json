@@ -39,7 +39,7 @@
           "Create projects": ["yes", "as a workspace admin"],
           "Assign work": ["yes", "as a workspace admin"],
           "Reassign work": ["yes", "as a workspace admin"],
-          "Edit the org chart": ["yes", "as a workspace admin"]
+          "Manage the company set-up": ["yes", "as a workspace admin"]
         },
         "sees": "Every department",
         "assigns": "Anyone, in any department"
@@ -59,7 +59,7 @@
           "Create projects": ["yes", "from your place in the chart"],
           "Assign work": ["yes", "from your place in the chart"],
           "Reassign work": ["yes", "from your place in the chart"],
-          "Edit the org chart": ["no", "from your place in the chart"]
+          "Manage the company set-up": ["no", "from your place in the chart"]
         },
         "sees": "Every department",
         "assigns": "Anyone, in any department"
@@ -79,7 +79,7 @@
           "Create projects": ["yes", "from your place in the chart"],
           "Assign work": ["yes", "from your place in the chart"],
           "Reassign work": ["yes", "from your place in the chart"],
-          "Edit the org chart": ["no", "from your place in the chart"]
+          "Manage the company set-up": ["no", "from your place in the chart"]
         },
         "sees": "Your department and the departments below it",
         "assigns": "The people of your department"
@@ -99,7 +99,7 @@
           "Create projects": ["yes", "from your place in the chart"],
           "Assign work": ["no", "from your place in the chart"],
           "Reassign work": ["no", "from your place in the chart"],
-          "Edit the org chart": ["no", "from your place in the chart"]
+          "Manage the company set-up": ["no", "from your place in the chart"]
         },
         "sees": "Only your own work",
         "assigns": "Nobody"
@@ -119,7 +119,7 @@
           "Create projects": ["yes", "from your place in the chart"],
           "Assign work": ["no", "from your place in the chart"],
           "Reassign work": ["no", "from your place in the chart"],
-          "Edit the org chart": ["yes", "from your role"]
+          "Manage the company set-up": ["yes", "from your role"]
         },
         "sees": "Only your own work",
         "assigns": "Nobody"
@@ -138,7 +138,7 @@
           "Create projects": ["yes", "as someone not in the org chart"],
           "Assign work": ["no", "as someone not in the org chart"],
           "Reassign work": ["no", "as someone not in the org chart"],
-          "Edit the org chart": ["no", "as someone not in the org chart"]
+          "Manage the company set-up": ["no", "as someone not in the org chart"]
         },
         "sees": "Only your own work",
         "assigns": "Nobody"

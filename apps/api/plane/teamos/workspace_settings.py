@@ -5,7 +5,7 @@
 change written to the audit trail. Rebuilt from test-plane's org/settings.py (its custom_setting table).
 
 A key with no row has its default, as has a stored value that no longer passes its checks. Reading is for
-every member; changing them is for an admin of the workspace or a role that may edit the org chart, as in
+every member; changing them is for an admin of the workspace or a role that may manage the company set-up, as in
 test-plane. Each change writes one audit row (area "settings") with the values before and after.
 """
 
@@ -99,8 +99,8 @@ SETTINGS = {
 }
 
 NOT_ALLOWED = (
-    "You may not change this workspace's settings: only an admin of the workspace, or a role that may edit "
-    "the org chart, changes them."
+    "You may not change this workspace's settings: only an admin of the workspace, or a role that may manage "
+    "the company set-up, changes them."
 )
 
 

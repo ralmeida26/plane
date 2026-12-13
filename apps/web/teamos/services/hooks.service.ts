@@ -9,6 +9,7 @@ import type {
   TTeamosDeliveryResult,
   TTeamosHook,
   TTeamosHookInput,
+  TTeamosHookPullResult,
   TTeamosHooks,
   TTeamosHookWithSecret,
 } from "@/teamos/types";
@@ -39,6 +40,11 @@ export class TeamosHooksService extends TeamosAPIService {
 
   async newSecret(workspaceSlug: string, projectId: string, hookId: string): Promise<TTeamosHookWithSecret> {
     return this.send<TTeamosHookWithSecret>("post", `${this.base(workspaceSlug, projectId)}${hookId}/secret/`);
+  }
+
+  /** Pull the hook's source now (apps/api/plane/teamos/intake_pull.py). */
+  async pull(workspaceSlug: string, projectId: string, hookId: string): Promise<TTeamosHookPullResult> {
+    return this.send<TTeamosHookPullResult>("post", `${this.base(workspaceSlug, projectId)}${hookId}/pull/`);
   }
 
   async remove(

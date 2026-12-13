@@ -15,7 +15,7 @@ import { StructureTable, cell } from "./common";
 
 /**
  * Structure › Logs: the changes to the org chart, newest first, from the audit trail (area "chart"), for
- * whoever may edit the chart. Rebuilt from test-plane's Logs part (static/org.html, auditSection).
+ * the instance admin, who alone edits the chart. Rebuilt from test-plane's Logs part (static/org.html, auditSection).
  */
 export const StructureLogs = observer(function StructureLogs({ workspaceSlug }: { workspaceSlug: string }) {
   const { getChartLog, getError, fetchChartLog } = useTeamosAudit();

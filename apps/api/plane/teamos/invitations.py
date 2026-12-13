@@ -29,6 +29,11 @@ invitation answers "Emails sent successfully" and sends nothing.
 - A link that no longer works. Plane's join page answers a link whose invitation is gone with "The required
   object does not exist." refuse_gone() says why, from Plane's soft-deleted row: it was cancelled (Remove),
   sent again with a new link (resend), or already accepted.
+- Inviting from the chart. People's "Add a person" can invite someone new and place them in the chart in
+  one save (people.py): check_new() holds Plane's own rules for its invite form (its admins invite, a
+  valid address, not a member yet) and refuses an address with a live invitation, which is chosen from
+  the invited instead; send_new() writes the invitation as Plane's view does, with an audit row, and
+  Plane's own task mails it once the save is committed.
 """
 
 import datetime
@@ -36,6 +41,8 @@ from zoneinfo import ZoneInfo
 
 import jwt
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
@@ -43,13 +50,21 @@ from rest_framework.response import Response
 
 from . import audit, jobs
 from .errors import TeamosError
+from .members import INVITE_ADMIN, is_instance_admin
 from .models import Audit
-from .plane import User, WorkspaceMember, WorkspaceMemberInvite, base_host, workspace_invitation
+from .plane import ROLE, User, WorkspaceMember, WorkspaceMemberInvite, base_host, workspace_invitation
 
 VALID_DAYS = 7
 VALID_FOR = datetime.timedelta(days=VALID_DAYS)
 EXPIRED = "invitation_expired"
 RESENT = "invitation_resent"
+SENT = "invitation_sent"
+# What someone invited may do in the workspace, as Plane's invite form names Plane's roles.
+ACCESS = {ROLE.ADMIN.value: "Admin", ROLE.MEMBER.value: "Member", ROLE.GUEST.value: "Guest"}
+ADMINS_INVITE = (
+    "Only an admin of the workspace can invite someone new. Choose someone already invited, or ask an admin "
+    "of the workspace to invite them."
+)
 SEND_IT_AGAIN = "ask an admin of the workspace to send it again"
 
 
@@ -280,6 +295,72 @@ def resend(workspace, request, invitation_id):
         "message": f"A new invitation was sent to {new.email}, valid for {VALID_DAYS} days. The link in the "
         "earlier email no longer works.",
     }
+
+
+# ---- inviting from the chart --------------------------------------------------------------------
+def invite_refusal(workspace, user):
+    """Why this user may not invite someone new to the workspace, or None: Plane lets its admins only."""
+    role = (
+        WorkspaceMember.objects.filter(workspace=workspace, member=user, is_active=True)
+        .values_list("role", flat=True)
+        .first()
+    )
+    return None if role == ROLE.ADMIN.value else ADMINS_INVITE
+
+
+def check_new(workspace, user, email, access):
+    """Someone new to invite, by Plane's rules for its invite form. Returns (the address, lower-cased as
+    Plane keeps it; the access, one of Plane's roles). Refuses with the reason, and its field."""
+    reason = invite_refusal(workspace, user)
+    if reason:
+        raise TeamosError(reason, code="not_allowed", status=403)
+    try:
+        access = int(access)
+    except (TypeError, ValueError):
+        access = None
+    if access not in ACCESS:
+        message = "Choose what they may do in the workspace: Admin, Member or Guest."
+        raise TeamosError(message, code="invalid", status=400, fields={"invite_role": message})
+    if access >= ROLE.ADMIN.value and not is_instance_admin(user.id):
+        raise TeamosError(INVITE_ADMIN, code="not_allowed", status=403, fields={"invite_role": INVITE_ADMIN})
+    email = (email or "").strip().lower()
+    try:
+        validate_email(email)
+    except ValidationError:
+        message = f"{email!r} is not an email address." if email else "Type the email to send the invitation to."
+        raise TeamosError(message, code="invalid", status=400, fields={"email": message}) from None
+    if WorkspaceMember.objects.filter(workspace=workspace, member__email__iexact=email, is_active=True).exists():
+        message = f"{email} is already a member of the workspace: choose them under Who to add."
+        raise TeamosError(message, code="conflict", status=409, fields={"email": message})
+    sent = live(WorkspaceMemberInvite.objects.filter(workspace=workspace, email__iexact=email)).first()
+    if sent is not None:
+        message = f"{email} was already invited on {day(sent.created_at, workspace)}: choose them under Who to add."
+        raise TeamosError(message, code="conflict", status=409, fields={"email": message})
+    return email, access
+
+
+def send_new(workspace, request, email, access):
+    """Invite the address checked by check_new(), inside the caller's transaction. An expired invitation to
+    it is removed first, as its job would. Plane's task mails the new one once the transaction commits."""
+    WorkspaceMemberInvite.objects.filter(workspace=workspace, email__iexact=email).delete()
+    new = WorkspaceMemberInvite.objects.create(
+        workspace=workspace, email=email, role=access, token=token_for(email), created_by=request.user
+    )
+    audit.record(
+        workspace,
+        request.user,
+        "workspace",
+        SENT,
+        "invitation",
+        new.id,
+        f"Invited {email} to the workspace as {ACCESS[access]}, from the org chart",
+        after={"id": new.id, "email": email, "role": ACCESS[access], "expires_at": expires_at(new)},
+    )
+    site = base_host(request=request, is_app=True)
+    transaction.on_commit(
+        lambda: workspace_invitation.delay(new.email, workspace.id, new.token, site, request.user.email)
+    )
+    return new
 
 
 # ---- the scheduled job --------------------------------------------------------------------------

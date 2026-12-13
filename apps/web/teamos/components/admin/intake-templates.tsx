@@ -150,7 +150,7 @@ function IntakeDialog({
 
 /**
  * Admin › Intake templates: what an intake asks for, the record's title and the first task(s) it opens
- * (intake_templates.py); added, changed and retired by whoever may edit the org chart. Rebuilt from test-plane's
+ * (intake_templates.py); added, changed and retired by whoever may manage the company set-up. Rebuilt from test-plane's
  * "Intake templates" tab (static/admin.html); its key for another system comes with the inbound webhooks.
  */
 export function AdminIntakeTemplates({ workspaceSlug }: { workspaceSlug: string }) {

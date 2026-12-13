@@ -3,8 +3,8 @@
 
 """Structure: the company's levels, departments and roles, and what each level and role may do.
 
-Every member of the workspace reads it (GET .../structure/); whoever may edit the org chart (a role or
-level with "Edit the org chart", or a workspace admin) changes it. Each change is checked against the
+Every member of the workspace reads it (GET .../structure/); only the instance admin changes it
+(permissions.py, Access.require_chart_editor), whatever their role in the workspace. Each change is checked against the
 role map first (rolemap.py, the check_* methods), so a refusal says why; it is saved with its audit row
 in one transaction, and the answer is the whole structure as it now is, so a page redraws from it.
 
@@ -28,6 +28,7 @@ from .rolemap import LEVEL_NAME_LIMIT, PERMISSIONS, RoleMap, RuleError, parse_la
 from .views import WorkspaceEndpoint
 
 DEPARTMENT_NAME_LIMIT = ROLE_NAME_LIMIT = 160
+ROLE_DESCRIPTION_LIMIT = 1000
 LADDER_LIMIT = 4000
 ASSIGN_SCOPES = ("own", "named", "any")
 VISIBILITY_SCOPES = ("self", "own", "below", "all")
@@ -37,7 +38,7 @@ LABELS = {
     "can_create_projects": "Create projects",
     "can_assign": "Assign work",
     "can_reassign": "Reassign work",
-    "can_edit_chart": "Edit the org chart",
+    "can_edit_chart": "Manage the company set-up",
     "assign_scope": "Assigns to",
     "assign_departments": "Named departments",
     "visibility_scope": "Sees",
@@ -138,6 +139,43 @@ def taken(model, name, except_id=None, **scope):
     return model.objects.filter(retired_at__isnull=True, name__iexact=name, **scope).exclude(id=except_id).exists()
 
 
+def description_in(body):
+    """A role's short description: optional, trimmed, and at most ROLE_DESCRIPTION_LIMIT characters."""
+    value = body.get("description")
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise invalid("description", "description must be text.")
+    value = value.strip()
+    if len(value) > ROLE_DESCRIPTION_LIMIT:
+        raise invalid("description", f"Keep the description to {ROLE_DESCRIPTION_LIMIT} characters.")
+    return value
+
+
+def active_in(body):
+    value = body.get("is_active")
+    if not isinstance(value, bool):
+        raise invalid("is_active", "is_active must be true or false.")
+    return value
+
+
+def role_name_taken(name, workspace, except_id=None):
+    """The refusal when another role of the company already has this name, in any department."""
+    other = (
+        Role.objects.filter(workspace=workspace, retired_at__isnull=True, name__iexact=name)
+        .exclude(id=except_id)
+        .select_related("department")
+        .first()
+    )
+    if other:
+        raise invalid(
+            "name",
+            f'The company already has a role called "{other.name}", in "{other.department.name}".',
+            "conflict",
+            409,
+        )
+
+
 def quoted(names):
     return " > ".join(names)
 
@@ -169,11 +207,14 @@ def structure_of(access):
         return {
             "id": r["id"],
             "name": r["name"],
+            "description": r.get("description") or "",
+            "is_active": not r.get("deactivated_at"),
             "department_id": r["department_id"],
             "level_id": r["level_id"],
             "reports_to_role_id": r["reports_to_role_id"] if r["reports_to_role_id"] in rolemap.roles else None,
             "acting_person": person(rolemap.active.get(r["acting_person_id"])),
             "holders": [person(p) for p in rolemap.holders(r["id"])],
+            "member_count": len(rolemap.holders(r["id"])),
             "is_lead": r["id"] in lead_roles,
             "leads_others": rolemap.leads_others(r["id"]),
             "settings": own_settings(r),
@@ -182,8 +223,9 @@ def structure_of(access):
         }
 
     return {
-        "can_edit": access.can("can_edit_chart"),
-        "edit_refusal": access.refusal("can_edit_chart"),
+        "can_edit": access.edits_chart,
+        "edit_refusal": access.chart_refusal(),
+        "can_assign": access.assigns_designations,
         "terms": workspace_settings.terms(access.workspace),
         "levels": [
             {
@@ -217,13 +259,39 @@ def structure_of(access):
     }
 
 
+def tree_of(rolemap):
+    """The roles as a tree: each role with who holds it and the roles that report to it, tops first.
+    The roles at each step are top level first, then by name."""
+
+    def person(p):
+        return {"id": p["id"], "full_name": p["full_name"]} if p else None
+
+    def node(role, seen):
+        seen = seen | {role["id"]}
+        department = rolemap.departments[role["department_id"]]
+        level = rolemap.levels[role["level_id"]]
+        return {
+            "id": role["id"],
+            "name": role["name"],
+            "department": {"id": department["id"], "name": department["name"]},
+            "level": {"id": level["id"], "name": level["name"], "rank": level["rank"]},
+            "holders": [person(p) for p in rolemap.holders(role["id"])],
+            "acting_person": person(rolemap.active.get(role["acting_person_id"])),
+            "children": [
+                node(child, seen) for child in rolemap.ordered(rolemap.children(role["id"])) if child["id"] not in seen
+            ],
+        }
+
+    return [node(role, frozenset()) for role in rolemap.ordered(rolemap.tops())]
+
+
 # ---- the views --------------------------------------------------------------------------------
 class StructureEndpoint(WorkspaceEndpoint):
-    """A view of the structure. A change needs "Edit the org chart" and answers with the structure."""
+    """A view of the structure. A change needs the instance admin and answers with the structure."""
 
     def editing(self):
         """The workspace and its role map as it is now, once the user may change it."""
-        self.access.require("can_edit_chart")
+        self.access.require_chart_editor()
         workspace = self.access.workspace
         return workspace, RoleMap.load(workspace.id, workspace_today(workspace))
 
@@ -239,6 +307,17 @@ class StructureRead(StructureEndpoint):
 
     def get(self, request, slug):
         return Response(structure_of(self.access), status=status.HTTP_200_OK)
+
+
+class StructureTree(StructureEndpoint):
+    """GET /api/teamos/workspaces/<slug>/structure/tree/: the reporting lines of the workspace's roles as
+    a tree, for the visual tree. Each node: the role, its department and level, who holds it, its acting
+    holder, and the roles that report to it (children). Every member reads it."""
+
+    def get(self, request, slug):
+        workspace = self.access.workspace
+        rolemap = RoleMap.load(workspace.id, workspace_today(workspace))
+        return Response({"tree": tree_of(rolemap)}, status=status.HTTP_200_OK)
 
 
 def changed(before, after):
@@ -587,14 +666,15 @@ class RoleList(StructureEndpoint):
         department = rolemap.departments[department_id]
         level_id = id_in(body, "level_id", required=True)
         reports_to = id_in(body, "reports_to_role_id")
-        if taken(Role, name, department_id=department_id):
-            raise invalid("name", f'"{department["name"]}" already has a role called "{name}".', "conflict", 409)
+        role_name_taken(name, workspace)
+        description = description_in(body)
         rule(rolemap.check_reports_to, None, level_id, reports_to)
         acting = acting_in(body, rolemap)
         fields = permission_fields(body, rolemap)
         role = Role(
             workspace=workspace,
             name=name,
+            description=description,
             department_id=department_id,
             level_id=level_id,
             reports_to_role_id=reports_to,
@@ -635,6 +715,8 @@ class RoleDetail(StructureEndpoint):
         current = rolemap.roles[role_id]
         before = {
             "name": role.name,
+            "description": role.description,
+            "is_active": role.deactivated_at is None,
             "department_id": role.department_id,
             "level_id": role.level_id,
             "reports_to_role_id": role.reports_to_role_id,
@@ -649,11 +731,15 @@ class RoleDetail(StructureEndpoint):
             role.department_id = department_id
         if "name" in body:
             role.name = name_in(body, "name", ROLE_NAME_LIMIT, "role")
-        if ("name" in body or "department_id" in body) and taken(
-            Role, role.name, role.id, department_id=role.department_id
-        ):
-            department = rolemap.departments[role.department_id]["name"]
-            raise invalid("name", f'"{department}" already has a role called "{role.name}".', "conflict", 409)
+        if "name" in body:
+            role_name_taken(role.name, workspace, role.id)
+        if "description" in body:
+            role.description = description_in(body)
+        if "is_active" in body:
+            # Deactivated: those who hold it keep it, and nobody new is given it.
+            active = active_in(body)
+            if active != (role.deactivated_at is None):
+                role.deactivated_at = None if active else timezone.now()
         if "level_id" in body:
             role.level_id = id_in(body, "level_id", required=True)
             rule(rolemap.check_level_of_role, role_id, role.level_id)
@@ -674,6 +760,8 @@ class RoleDetail(StructureEndpoint):
             Department.objects.filter(id=role.department_id).update(lead_role=role, updated_at=timezone.now())
         after = {
             "name": role.name,
+            "description": role.description,
+            "is_active": role.deactivated_at is None,
             "department_id": role.department_id,
             "level_id": role.level_id,
             "reports_to_role_id": role.reports_to_role_id,

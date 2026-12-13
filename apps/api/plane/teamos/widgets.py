@@ -7,8 +7,9 @@ test-plane's Dashboard page (static/dashboard.html) fetched every work item of t
 Plane's API, in the browser, and counted them there: what it counted was what Plane let that person read. Here the
 counting is a query on Plane's tables, with no copy of them, and the same rule as Plane's own work item list
 (IssueViewSet.list): visible_work_items() is what the viewer could open in Plane. A dashboard shared with the
-workspace therefore shows each person their own figures, and a widget that names a project the viewer is not in
-counts nothing there, and says so, without naming it.
+workspace therefore shows each person their own figures. A dashboard counts one project, picked when it is made
+(Dashboard.project), or all the projects of whoever is looking: its widgets do not pick their own. A dashboard on a
+project the viewer is not in counts nothing for them, and says so, without naming it.
 
 A widget's kind (KINDS) says which settings it takes (its options, each a list of choices the editor offers),
 checks them (Kind.clean) and counts (data). Every kind that counts work items takes the same filters
@@ -29,7 +30,6 @@ Another module may add its own kinds with register().
 from collections import defaultdict
 
 import datetime
-import uuid
 from dataclasses import dataclass, field
 from typing import Callable
 from zoneinfo import ZoneInfo
@@ -60,7 +60,6 @@ PERIODS = {
     "12m": ("Last 12 months", None, 12),
 }
 ASSIGNEES = {"anyone": "Anyone", "me": "Assigned to the person looking", "nobody": "Nobody"}
-MAX_PROJECTS = 50
 NO_PROJECTS = "You are not a member of any project in this workspace, so there are no work items to count."
 
 
@@ -103,19 +102,9 @@ def a_list(config, key, allowed, what):
 
 
 def clean_filters(workspace, config, strict=True):
-    """The filters of a widget that counts work items, checked: projects (none: all of the viewer's), state
-    groups and priorities (none: all), period, assignee and overdue. Saving one is strict; showing one
-    (strict=False) keeps a project deleted since, which then counts as one the viewer is not in."""
-    projects = config.get("projects") or []
-    if not isinstance(projects, list) or len(projects) > MAX_PROJECTS:
-        raise invalid("projects", f"Projects: a list of up to {MAX_PROJECTS} project ids.")
-    try:
-        ids = list(dict.fromkeys(str(uuid.UUID(str(item))) for item in projects))
-    except ValueError:
-        raise invalid("projects", "Projects: a list of project ids.") from None
-    known = {str(i) for i in Project.objects.filter(workspace=workspace, id__in=ids).values_list("id", flat=True)}
-    if strict and len(known) < len(ids):
-        raise invalid("projects", "One of the projects is not in this workspace any more: choose them again.")
+    """The filters of a widget that counts work items, checked: state groups and priorities (none: all), period,
+    assignee and overdue. Which projects it counts is its dashboard's (Dashboard.project), not its own: data()
+    adds them."""
     period = config.get("period") or "all"
     if period not in PERIODS:
         raise invalid("period", f"Period: choose one of {', '.join(PERIODS)}.")
@@ -126,7 +115,6 @@ def clean_filters(workspace, config, strict=True):
     if not isinstance(overdue, bool):
         raise invalid("overdue", "Overdue only must be true or false.")
     return {
-        "projects": ids,
         "state_groups": a_list(config, "state_groups", GROUPS, "State groups"),
         "priorities": a_list(config, "priorities", PRIORITIES, "Priorities"),
         "period": period,
@@ -149,7 +137,7 @@ def filtered(access, config):
     """(the work items the widget counts for this viewer, how many of its projects the viewer is not in)."""
     items = visible_work_items(access.user, access.workspace)
     hidden = 0
-    if config["projects"]:
+    if config.get("projects"):
         mine = {str(i) for i in visible_projects(access.user, access.workspace).values_list("id", flat=True)}
         hidden = sum(1 for project in config["projects"] if project not in mine)
         items = items.filter(project_id__in=config["projects"])
@@ -181,7 +169,7 @@ def scoped(access, config):
 def projects_in_scope(access, config):
     """The viewer's projects the widget counts: those it names that are theirs, or all of theirs."""
     projects = visible_projects(access.user, access.workspace)
-    return projects.filter(id__in=config["projects"]) if config["projects"] else projects
+    return projects.filter(id__in=config["projects"]) if config.get("projects") else projects
 
 
 def assignments(items):
@@ -992,7 +980,7 @@ def choices():
 
 
 def data(access, widget):
-    """The widget's figures for this viewer."""
+    """The widget's figures for this viewer, of its dashboard's project (none: all of the viewer's)."""
     kind = KINDS.get(widget.kind)
     if kind is None:
         raise TeamosError(
@@ -1001,4 +989,7 @@ def data(access, widget):
             status=409,
         )
     config = kind.clean(access.workspace, widget.config or {}, strict=False)
+    if kind.filters:
+        project_id = widget.dashboard.project_id
+        config["projects"] = [str(project_id)] if project_id else []
     return {"widget": widget.id, "kind": kind.key, **kind.data(access, config)}

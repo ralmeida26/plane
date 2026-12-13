@@ -26,6 +26,18 @@ fields; people's own changes to its state and assignees are kept) instead of mak
 Who: an admin of the project, or of the workspace, as for templates, sees, adds, changes and removes a project's
 hooks and makes a new secret; each change is in the audit trail (area "project").
 
+One standard way in for any source (intake_sources.py, intake_pull.py; teamos/docs/backend.md#inbound-webhooks):
+- mode: upsert (make, or update the one made before for the external id), create (only make) or update (only
+  update: a record with no work item yet is refused). A clock-in hook is create, its clock-out hook update.
+- match_key: hooks of the project with the same match key find each other's work items by external id
+  (external_source "teamos-hook:<match key>"); without one a hook finds only its own ("teamos-hook:<its id>").
+- adapter: json (the body as it is) or notion (a Notion page made plain: {props.<property name>}).
+- records_path: a delivery holding a list of records makes or updates a work item for each, in one answer.
+- signature: a sender that signs its body (Notion, GitHub, …) instead of sending the bearer secret.
+- pull: the hook fetches records from the source on a schedule (intake_pull.py), through the same mapping.
+- A mapping may name {$now}, the time the record was taken (ISO 8601, UTC), for a sender that sends no time.
+  Dates take a date or a date and time: a time is moved to the workspace's time zone before its day is kept.
+
 The delivery log (teamos_intake_delivery, record): every delivery to a hook that exists gets a row with its answer,
 written after the delivery's own transaction, so a refused one is kept with the reason the sender got. What was
 sent is kept with it when it carried the hook's secret and is at most BODY_KEPT bytes. A delivery the rate limit
@@ -52,13 +64,14 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
-from . import surveys, system, work_item_templates, work_items
-from .errors import TeamosError
-from .field_values import person_name
+from . import intake_sources, surveys, system, work_item_templates, work_items
+from .errors import TeamosError, describe
+from .field_values import person_name, zone_of
+from .intake_sources import Ignored, SourceError, Verification
 from .models import IntakeDelivery, IntakeHook, WorkItemTemplate
-from .models.intake import DeliveryResult
+from .models.intake import DeliveryChannel, DeliveryResult, HookAdapter, HookMode
 from .permissions import Access
-from .plane import Issue, base_host, create_work_item, log_exception, update_work_item
+from .plane import Issue, State, base_host, create_work_item, log_exception, update_work_item
 from .views import TeamosView, WorkspaceEndpoint
 from .work_tasks import a_text, invalid
 
@@ -69,7 +82,7 @@ RATE = "120/min"  # deliveries a minute, per hook and sender
 BODY_KEPT = 64 * 1024  # bytes of a delivery kept in its log row
 LOG_PAGE, LOG_PAGE_MAX = 50, 200  # deliveries in a page of the log
 SECRET_PREFIX = "teamos_hook_"
-SOURCE_PREFIX = "teamos-hook:"  # a work item's external_source: SOURCE_PREFIX + the hook's id
+SOURCE_PREFIX = "teamos-hook:"  # a work item's external_source: SOURCE_PREFIX + the hook's match key, or its id
 PRIORITIES = ("urgent", "high", "medium", "low", "none")
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 # What a mapping fills, with its name in the reasons. "fields" maps the template's fields by key.
@@ -80,8 +93,16 @@ TARGETS = {
     "start_date": "Start date",
     "target_date": "Due date",
     "assignees": "Assignees",
+    "state": "State",
     "external_id": "External id",
 }
+MAX_RECORDS = 500  # records one delivery may carry
+MODES = {
+    "upsert": "Make or update",
+    "create": "Only make",
+    "update": "Only update (a record with no work item yet is refused)",
+}
+ADAPTERS = {"json": "JSON, as the sender sends it", "notion": "Notion database"}
 NOT_FOUND = "There is no such hook in the {project} project: it may have been removed. Reload the page."
 
 
@@ -131,8 +152,9 @@ def template_in_use(project, template):
     return template if template is not None else work_items.template_for(project, None)
 
 
-def clean_mapping(project, template, raw):
-    """The mapping as kept: {target: pattern, "fields": {field key: pattern}}, checked against the template."""
+def clean_mapping(project, template, raw, mode=HookMode.UPSERT):
+    """The mapping as kept: {target: pattern, "fields": {field key: pattern}}, checked against the template. A hook
+    that only updates needs no name, but needs the external id it finds its work item by."""
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
@@ -145,7 +167,13 @@ def clean_mapping(project, template, raw):
         )
     out = {key: pattern for key, what in TARGETS.items() if (pattern := clean_pattern(what, raw.get(key)))}
     using = template_in_use(project, template)
-    if "name" not in out and not (using and (using.title or "").strip()):
+    if mode == HookMode.UPDATE and "external_id" not in out:
+        raise invalid(
+            "mapping",
+            "A hook that only updates finds its work item by external id: map where it is in the sender's JSON, "
+            "such as {shift.id}.",
+        )
+    if mode != HookMode.UPDATE and "name" not in out and not (using and (using.title or "").strip()):
         raise invalid(
             "mapping",
             "Map the work item's name: where its title is in the sender's JSON, such as {alert.title}"
@@ -155,6 +183,8 @@ def clean_mapping(project, template, raw):
     if not isinstance(fields, dict):
         raise invalid("mapping", 'The mapping\'s fields must be an object: {"<field key>": "{its place}"}.')
     if fields:
+        if using is None and mode == HookMode.UPDATE:
+            raise invalid("mapping", f"The {project.name} project has no template, so a hook has no fields to fill.")
         if using is None:
             raise invalid("mapping", f"The {project.name} project has no template, so a hook has no fields to fill.")
         keys = [field.key for field, _ in work_items.template_fields(using)]
@@ -171,17 +201,7 @@ def clean_mapping(project, template, raw):
     return out
 
 
-def lookup(payload, path):
-    """The value at a dotted path of the sender's JSON (alert.labels.0), or None when there is none."""
-    value = payload
-    for part in path.strip().split("."):
-        if isinstance(value, dict) and part in value:
-            value = value[part]
-        elif isinstance(value, list) and re.fullmatch(r"-?\d+", part) and -len(value) <= int(part) < len(value):
-            value = value[int(part)]
-        else:
-            return None
-    return value
+lookup = intake_sources.lookup  # the value at a dotted path of the sender's JSON (alert.labels.0), or None
 
 
 def as_text(value):
@@ -227,11 +247,31 @@ def as_html(text):
     return "".join(f"<p>{html.escape(block).replace(chr(10), '<br>')}</p>" for block in blocks)
 
 
-def a_day(what, text):
+def a_day(what, text, workspace):
+    """The day of a date, or of a date and time in the workspace's time zone (a clock-in at 23:30 UTC is the next
+    day in Dubai)."""
+    if len(text) > 10:
+        moment = parse_datetime(text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text.replace(" ", "T", 1))
+        if moment is not None:
+            if moment.tzinfo is not None:
+                moment = moment.astimezone(zone_of(workspace))
+            return moment.date().isoformat()
     try:
         return datetime.date.fromisoformat(text[:10]).isoformat()
     except ValueError:
-        raise invalid("mapping", f'{what}: "{text}" is not a date; send it as YYYY-MM-DD.') from None
+        raise invalid(
+            "mapping", f'{what}: "{text}" is not a date; send it as YYYY-MM-DD, or a date and time.'
+        ) from None
+
+
+def state_id_of(project, text):
+    """The project's state with this name (any case) or id."""
+    states = State.objects.filter(project=project).exclude(group="triage")
+    found = next((st for st in states if st.name.lower() == text.lower() or str(st.id) == text), None)
+    if found is None:
+        names = ", ".join(st.name for st in states.order_by("sequence"))
+        raise invalid("mapping", f'State: the {project.name} project has no state "{text}". Its states are: {names}.')
+    return str(found.id)
 
 
 def assignee_ids(project, raw):
@@ -292,6 +332,19 @@ def hook_dict(request, hook):
         "template_removed": bool(hook.template_id and template is None),
         "mapping": hook.mapping,
         "paused": hook.paused,
+        "mode": hook.mode,
+        "match_key": hook.match_key,
+        "adapter": hook.adapter,
+        "records_path": hook.records_path,
+        "signature": hook.signature,
+        "has_signing_key": bool(hook.signing_key),
+        "has_credentials": bool(hook.credentials),
+        # Notion's token for a new subscription: the admin pastes it into Notion to verify the hook's address.
+        "pending_verification_token": intake_sources.unsealed(hook.pending_verification),
+        "pull": hook.pull,
+        "pulled_at": hook.pulled_at,
+        "pull_error": hook.pull_error,
+        "pull_since": (hook.pull_state or {}).get("since"),
         "url": address(request, hook),
         "secret_hint": hook.secret_hint,
         "secret_made_at": hook.secret_made_at,
@@ -323,7 +376,15 @@ def choices(project):
             for t in templates
         ],
         "targets": [{"key": key, "label": label} for key, label in TARGETS.items()],
-        "limits": {"rate": RATE, "max_delivery_bytes": MAX_DELIVERY, "max_hooks": MAX_HOOKS},
+        "modes": [{"key": key, "label": label} for key, label in MODES.items()],
+        "adapters": [{"key": key, "label": label} for key, label in ADAPTERS.items()],
+        "limits": {
+            "rate": RATE,
+            "max_delivery_bytes": MAX_DELIVERY,
+            "max_hooks": MAX_HOOKS,
+            "max_records": MAX_RECORDS,
+            "pull_every_minutes": [intake_sources.PULL_EVERY_MIN, intake_sources.PULL_EVERY_MAX],
+        },
     }
 
 
@@ -360,7 +421,56 @@ def a_flag(body, key, what):
     return value
 
 
+def a_choice(body, key, choices, what):
+    value = body.get(key)
+    if value not in choices.values:
+        raise invalid(key, f"{what}: one of {', '.join(choices.values)}.")
+    return value
+
+
+def apply_settings(hook, body):
+    """The source settings in body, checked, on the hook (not saved): mode, match key, adapter, records path,
+    signature and its key, credentials and pull. Keys and credentials are kept encrypted and never shown again;
+    "" or null for one removes it."""
+    if "mode" in body:
+        hook.mode = a_choice(body, "mode", HookMode, "Mode")
+    if "match_key" in body:
+        hook.match_key = intake_sources.clean_match_key(body.get("match_key"))
+    adapter_changed = "adapter" in body and body.get("adapter") != hook.adapter
+    if "adapter" in body:
+        hook.adapter = a_choice(body, "adapter", HookAdapter, "Adapter")
+    if "records_path" in body:
+        hook.records_path = intake_sources.a_path("Records", body.get("records_path"))
+    if "signature" in body or adapter_changed:
+        hook.signature = intake_sources.clean_signature(
+            hook.adapter, body.get("signature", {} if adapter_changed else hook.signature)
+        )
+    if "signing_key" in body:
+        key = body.get("signing_key")
+        if key in (None, ""):
+            hook.signing_key = None
+        elif not isinstance(key, str) or len(key) > 500:
+            raise invalid("signing_key", "Signing key: the text the sender signs with, at most 500 characters.")
+        else:
+            hook.signing_key = intake_sources.sealed(key.strip())
+    if "credentials" in body or adapter_changed:
+        raw = body.get("credentials") if "credentials" in body else None
+        hook.credentials = intake_sources.sealed(intake_sources.clean_credentials(hook.adapter, raw)) if raw else None
+    if "pull" in body or adapter_changed:
+        pull = intake_sources.clean_pull(hook.adapter, body.get("pull") if "pull" in body else {})
+        where = ("url", "database_id", "method", "body", "records_path")
+        if any(pull.get(k) != (hook.pull or {}).get(k) for k in where):
+            hook.pull_state, hook.pull_error = {}, None  # another source: start from its beginning
+        hook.pull = pull
+    if "pending_verification" in body and body.get("pending_verification") in (None, ""):
+        hook.pending_verification = None
+    if hook.adapter == HookAdapter.NOTION and hook.records_path:
+        raise invalid("records_path", "Records: a Notion hook reads Notion's pages itself; leave it empty.")
+
+
 def trail(hook):
+    """What the audit trail shows of a hook. Of a key or credentials, only the end of the encrypted text, which
+    changes whenever they do and tells nothing of them."""
     return {
         "name": hook.name,
         "about": hook.about,
@@ -368,6 +478,14 @@ def trail(hook):
         "mapping": hook.mapping,
         "paused": hook.paused,
         "secret_hint": hook.secret_hint,
+        "mode": hook.mode,
+        "match_key": hook.match_key,
+        "adapter": hook.adapter,
+        "records_path": hook.records_path,
+        "signature": hook.signature,
+        "signing_key": hook.signing_key[-6:] if hook.signing_key else None,
+        "credentials": hook.credentials[-6:] if hook.credentials else None,
+        "pull": hook.pull,
     }
 
 
@@ -401,11 +519,12 @@ def add_hook(request, access, project_id, body):
             name=a_name(project, body),
             about=a_text(body, "about", "What it is for", ABOUT_LIMIT),
             template=template,
-            mapping=clean_mapping(project, template, body.get("mapping")),
             paused=a_flag(body, "paused", "Paused") if "paused" in body else False,
             created_by=access.user,
             updated_by=access.user,
         )
+        apply_settings(hook, {"adapter": HookAdapter.JSON, **body} if "adapter" not in body else body)
+        hook.mapping = clean_mapping(project, template, body.get("mapping"), hook.mode)
         secret = new_secret(hook)
         hook.save()
         access.record(
@@ -430,18 +549,27 @@ def change_hook(request, access, project_id, hook_id, body):
             hook.name = a_name(project, body, hook)
         if "about" in body:
             hook.about = a_text(body, "about", "What it is for", ABOUT_LIMIT)
-        if "template_id" in body or "mapping" in body:
+        apply_settings(hook, body)
+        if "template_id" in body or "mapping" in body or "mode" in body:
             current = hook.template if hook.template and hook.template.deleted_at is None else None
             hook.template = template_given(project, body, current)
-            hook.mapping = clean_mapping(project, hook.template, body.get("mapping", hook.mapping))
+            hook.mapping = clean_mapping(project, hook.template, body.get("mapping", hook.mapping), hook.mode)
         if "paused" in body:
             hook.paused = a_flag(body, "paused", "Paused")
         after = trail(hook)
         changed = [key for key in after if after[key] != before[key]]
+        if not changed and "pending_verification" in body:
+            hook.save(update_fields=["pending_verification", "updated_at"])  # the admin copied it into Notion
         if changed:
             hook.updated_by = access.user
             hook.save()
-            words = {"about": "what it is for", "template": "template", "mapping": "mapping", "paused": "paused"}
+            words = {
+                "about": "what it is for",
+                "match_key": "match key",
+                "records_path": "where its records are",
+                "signing_key": "signing key",
+                "pull": "what it pulls",
+            }
             if "paused" in changed:
                 words["paused"] = "paused" if hook.paused else "turned back on"
             access.record(
@@ -506,15 +634,38 @@ def refused(message, code, status_code=status.HTTP_400_BAD_REQUEST):
     return TeamosError(message, code=code, status=status_code)
 
 
+class Outcome:
+    """What became of one record of a delivery of several, or of a pull: one row in the log."""
+
+    def __init__(self, status_code, result, code=None, reason=None, issue=None, external_id=None):
+        self.status, self.result, self.code, self.reason = status_code, result, code, reason
+        self.issue, self.external_id = issue, external_id
+
+    def as_answer(self):
+        item = None
+        if self.issue is not None:
+            item = {"id": self.issue.id, "sequence_id": self.issue.sequence_id, "name": self.issue.name}
+        return {
+            "result": self.result,
+            "code": self.code,
+            "reason": self.reason,
+            "external_id": self.external_id,
+            "work_item": item,
+        }
+
+
 class Seen:
     """What is known of a delivery as it goes, for its row in the log (record)."""
 
-    def __init__(self):
+    def __init__(self, channel=DeliveryChannel.PUSH):
         self.hook = None
-        self.trusted = False  # it carried the hook's secret
+        self.channel = channel
+        self.trusted = False  # it carried the hook's secret, or its signature
+        self.secret_body = False  # what was sent is itself a secret (Notion's verification token): never kept
         self.raw = None  # the body, once read
         self.external_id = None
         self.issue = None
+        self.outcomes = []  # a row each, for a delivery of several records; none: one row from the answer
 
 
 def hook_for_delivery(hook_id, request, seen):
@@ -526,20 +677,10 @@ def hook_for_delivery(hook_id, request, seen):
             "not_found",
             status.HTTP_404_NOT_FOUND,
         )
-    given = secret_of(request)
-    if not given:
-        raise refused(
-            'This hook needs its secret: send it as "Authorization: Bearer <secret>" or in the header X-TeamOS-Secret.',
-            "no_secret",
-            status.HTTP_401_UNAUTHORIZED,
-        )
-    if not secrets.compare_digest(hook.secret_hash, digest(given)):
-        raise refused(
-            "This is not the hook's secret: it may have been replaced by a new one. Ask an admin of the project "
-            "for it.",
-            "wrong_secret",
-            status.HTTP_403_FORBIDDEN,
-        )
+    if intake_sources.signed(hook):
+        signed_by_sender(hook, request, seen)
+    else:
+        bearer(hook, request)
     seen.trusted = True
     project = hook.project
     if hook.paused:
@@ -555,6 +696,57 @@ def hook_for_delivery(hook_id, request, seen):
     return hook
 
 
+def signed_by_sender(hook, request, seen):
+    """A signed hook: the body must carry a valid signature. Before a Notion hook has its key, it takes Notion's
+    verification request alone, unsigned, and keeps its token as the key (deliver)."""
+    raw = raw_of(request, seen)
+    if intake_sources.signature_ok(hook, raw, request.headers):
+        return
+    if hook.adapter == HookAdapter.NOTION and not hook.signing_key:
+        try:
+            body = json.loads(raw or b"null")
+        except ValueError:
+            body = None
+        if intake_sources.notion_verification(hook, body):
+            seen.secret_body = True
+            return
+        raise refused(
+            "This Notion hook is not verified yet: create the subscription in Notion with this address, and an "
+            "admin of the project copies the token Notion sends into Notion.",
+            "not_verified",
+            status.HTTP_401_UNAUTHORIZED,
+        )
+    header = (hook.signature or intake_sources.NOTION_SIGNATURE)["header"]
+    if not hook.signing_key:
+        raise refused(
+            f'The hook "{hook.name}" checks signatures but has no signing key: an admin of the project adds it.',
+            "no_signing_key",
+            status.HTTP_409_CONFLICT,
+        )
+    raise refused(
+        f"The signature in {header} is missing or does not match the body: check the sender's signing key.",
+        "wrong_signature",
+        status.HTTP_403_FORBIDDEN,
+    )
+
+
+def bearer(hook, request):
+    given = secret_of(request)
+    if not given:
+        raise refused(
+            'This hook needs its secret: send it as "Authorization: Bearer <secret>" or in the header X-TeamOS-Secret.',
+            "no_secret",
+            status.HTTP_401_UNAUTHORIZED,
+        )
+    if not secrets.compare_digest(hook.secret_hash, digest(given)):
+        raise refused(
+            "This is not the hook's secret: it may have been replaced by a new one. Ask an admin of the project "
+            "for it.",
+            "wrong_secret",
+            status.HTTP_403_FORBIDDEN,
+        )
+
+
 def size_of(request):
     """The delivery's size as its sender said it (Content-Length), before reading it."""
     try:
@@ -563,7 +755,10 @@ def size_of(request):
         return 0
 
 
-def payload_of(request, seen):
+def raw_of(request, seen):
+    """The body as sent, read once."""
+    if seen.raw is not None:
+        return seen.raw
     too_large = refused(
         f"The delivery is larger than {MAX_DELIVERY // 1024} KB.", "too_large", status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
     )
@@ -576,6 +771,11 @@ def payload_of(request, seen):
     seen.raw = raw
     if len(raw) > MAX_DELIVERY:
         raise too_large
+    return raw
+
+
+def payload_of(request, seen):
+    raw = raw_of(request, seen)
     try:
         payload = json.loads(raw or b"null")
     except ValueError as problem:
@@ -599,7 +799,9 @@ def plane_values(hook, payload):
         out["priority"] = word
     for key in ("start_date", "target_date"):
         if key in mapping and (text := render(mapping[key], payload)):
-            out[key] = a_day(TARGETS[key], text)
+            out[key] = a_day(TARGETS[key], text, project.workspace)
+    if "state" in mapping and (text := render(mapping["state"], payload)):
+        out["state_id"] = state_id_of(project, text)
     if "assignees" in mapping:
         ids = assignee_ids(project, render(mapping["assignees"], payload, keep_type=True))
         if ids:
@@ -678,7 +880,7 @@ def make(hook, actor, access, template, payload, external_id):
         )
     data["name"] = short(data["name"])
     if external_id:
-        data["external_source"], data["external_id"] = SOURCE_PREFIX + str(hook.id), external_id
+        data["external_source"], data["external_id"] = source_of(hook), external_id
     if refusal_ := surveys.priority_refusal(project, data, creating=True):
         raise refused(refusal_.data["error"], refusal_.data["error_code"], refusal_.status_code)
     refusal_, found = work_items.check_fields(
@@ -701,18 +903,29 @@ def update(hook, actor, access, issue, payload):
         issue = update_work_item(actor, issue, data, origin="teamos-hook")
     values = field_values_of(hook, payload)
     rows = {row.field.key: row for row in work_items.rows_of(issue)}
+    missing = [key for key, value in values.items() if key not in rows and value not in (None, "")]
+    if missing:
+        raise refused(
+            f"{project.identifier}-{issue.sequence_id} has no field {', '.join(missing)}: it was made from a template "
+            f"without {'it' if len(missing) == 1 else 'them'}. Add the field to the template the work item is made "
+            "from (a clock-in's template holds its clock-out field too).",
+            "no_such_field",
+            status.HTTP_409_CONFLICT,
+        )
     kept = {key: value for key, value in values.items() if key in rows}
     if kept:
         work_items.change(access, project, issue, {"values": kept})
     return issue
 
 
-def deliver(request, hook_id, seen):
-    hook = hook_for_delivery(hook_id, request, seen)
-    payload = payload_of(request, seen)
+def source_of(hook):
+    """The external_source of the work items a hook makes and finds: its match key's, or its own."""
+    return SOURCE_PREFIX + (hook.match_key or str(hook.id))
+
+
+def context_of(hook):
+    """(actor, access, template) a record of the hook is applied with: the System user, and the template."""
     project = hook.project
-    actor = system.system_user(project.workspace)
-    access = Access.of(actor, project.workspace.slug)
     if hook.template_id and (hook.template is None or hook.template.deleted_at is not None):
         raise refused(
             f"The template this hook fills was removed from the {project.name} project: an admin of the project "
@@ -720,67 +933,202 @@ def deliver(request, hook_id, seen):
             "template_removed",
             status.HTTP_409_CONFLICT,
         )
-    template = template_in_use(project, hook.template)
-    external_id = external_id_of(hook, payload)
+    actor = system.system_user(project.workspace)
+    return actor, Access.of(actor, project.workspace.slug), template_in_use(project, hook.template)
+
+
+def with_builtins(record, now):
+    """The record with what any mapping may name besides the sender's own: {$now}."""
+    return {**record, "$now": now.isoformat().replace("+00:00", "Z")}
+
+
+def apply_record(hook, context, record, seen, now=None):
+    """Make or update the work item for one record, as the hook's mode allows. Returns (work item, created);
+    raises a refusal with its reason. seen.issue and seen.external_id say how far it got."""
+    actor, access, template = context
+    project = hook.project
+    record = with_builtins(record, now or timezone.now())
+    external_id = external_id_of(hook, record)
     seen.external_id = external_id
+    if hook.mode == HookMode.UPDATE and not external_id:
+        said = hook.mapping.get("external_id")
+        raise refused(
+            f'The hook "{hook.name}" only updates, and finds its work item by external id: "{said}" found nothing '
+            "in this record.",
+            "no_external_id",
+        )
     with transaction.atomic():
         existing = None
         if external_id:
-            # One delivery at a time for this hook and id, so two sent at once make one work item, not two.
+            source = source_of(hook)
+            # One record at a time for this source and id, so two sent at once make one work item, not two.
             with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{SOURCE_PREFIX}{hook.id}:{external_id}"]
-                )
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"{source}:{external_id}"])
             existing = (
                 Issue.objects.select_for_update()
-                .filter(project=project, external_source=SOURCE_PREFIX + str(hook.id), external_id=external_id)
+                .filter(project=project, external_source=source, external_id=external_id)
                 .first()
             )
         if existing is not None:
             seen.issue = existing
+            key = f"{project.identifier}-{existing.sequence_id}"
+            if hook.mode == HookMode.CREATE:
+                raise refused(
+                    f'{key} was made for "{external_id}" already, and the hook "{hook.name}" only makes work items.',
+                    "already_made",
+                    status.HTTP_409_CONFLICT,
+                )
             if existing.archived_at is not None:
                 raise refused(
-                    f'{project.identifier}-{existing.sequence_id}, which this hook made for "{external_id}", is '
-                    "archived: restore it in Plane for a delivery to update it.",
+                    f'{key}, which was made for "{external_id}", is archived: restore it in Plane for a delivery to '
+                    "update it.",
                     "archived",
                     status.HTTP_409_CONFLICT,
                 )
-            issue = update(hook, actor, access, existing, payload)
+            issue = update(hook, actor, access, existing, record)
             seen.issue = issue
-            return Response(answer_for(request, hook, issue, created=False), status=status.HTTP_200_OK)
-        issue = make(hook, actor, access, template, payload, external_id)
+            return issue, False
+        if hook.mode == HookMode.UPDATE:
+            others = f'with the match key "{hook.match_key}"' if hook.match_key else "itself"
+            raise refused(
+                f'No work item of the {project.name} project was made for "{external_id}" by this hook or the hooks '
+                f'{others}, and the hook "{hook.name}" only updates. Send the record that makes it first (a '
+                "clock-in before its clock-out).",
+                "no_match",
+                status.HTTP_404_NOT_FOUND,
+            )
+        issue = make(hook, actor, access, template, record, external_id)
         seen.issue = issue
-    return Response(answer_for(request, hook, issue, created=True), status=status.HTTP_201_CREATED)
+    return issue, True
+
+
+def outcome_of(problem, seen):
+    """A refused record as a row in the log, with the reason the sender would have read (errors.describe, which
+    also logs an unexpected error)."""
+    status_code, body, _ = describe(problem)
+    issue = seen.issue if seen.issue is not None and seen.issue.pk else None
+    code = body.get("code")
+    code = code if isinstance(code, str) else "error"
+    return Outcome(
+        status_code, DeliveryResult.REFUSED, code[:40], str(body.get("error") or ""), issue, seen.external_id
+    )
+
+
+def apply_records(hook, context, records, channel, now=None):
+    """Each record in a savepoint of its own, so one refused leaves the others done. [Outcome]."""
+    outcomes = []
+    for record in records:
+        seen = Seen(channel)
+        try:
+            with transaction.atomic():
+                issue, created = apply_record(hook, context, record, seen, now)
+            result = DeliveryResult.CREATED if created else DeliveryResult.UPDATED
+            outcomes.append(Outcome(201 if created else 200, result, issue=issue, external_id=seen.external_id))
+        except Exception as problem:
+            outcomes.append(outcome_of(problem, seen))
+    return outcomes
+
+
+def counts_of(outcomes):
+    counts = {result: 0 for result in DeliveryResult.values}
+    for outcome in outcomes:
+        counts[outcome.result] += 1
+    return counts
+
+
+def deliver(request, hook_id, seen):
+    hook = hook_for_delivery(hook_id, request, seen)
+    payload = payload_of(request, seen)
+    try:
+        records = intake_sources.push_records(hook, payload)
+    except Verification as verification:
+        if hook.signing_key:
+            raise refused(
+                f'The hook "{hook.name}" is verified already. To subscribe Notion again, an admin of the project '
+                "removes its signing key first.",
+                "verified_already",
+                status.HTTP_409_CONFLICT,
+            ) from None
+        token = intake_sources.sealed(verification.token)
+        hook.signing_key = hook.pending_verification = token
+        hook.save(update_fields=["signing_key", "pending_verification", "updated_at"])
+        reason = "Notion's verification token is kept: an admin of the project copies it from the hook into Notion."
+        seen.outcomes.append(Outcome(200, DeliveryResult.IGNORED, "verification", reason))
+        return Response({"ignored": True, "reason": reason}, status=status.HTTP_200_OK)
+    except Ignored as ignored:
+        seen.outcomes.append(Outcome(200, DeliveryResult.IGNORED, ignored.code, ignored.reason))
+        return Response({"ignored": True, "reason": ignored.reason}, status=status.HTTP_200_OK)
+    except SourceError as problem:
+        raise refused(
+            f"The hook could not read the source: {problem}", "source_error", status.HTTP_502_BAD_GATEWAY
+        ) from None
+    context = context_of(hook)
+    if len(records) > MAX_RECORDS:
+        raise refused(f"The delivery holds {len(records)} records: at most {MAX_RECORDS} at a time.", "too_many")
+    if not hook.records_path and len(records) == 1:
+        # One record, answered as it always was: the work item, or the reason it was refused.
+        issue, created = apply_record(hook, context, records[0], seen)
+        return Response(
+            answer_for(request, hook, issue, created=created),
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+    seen.outcomes = apply_records(hook, context, records, DeliveryChannel.PUSH)
+    return Response(
+        {"counts": counts_of(seen.outcomes), "records": [outcome.as_answer() for outcome in seen.outcomes]},
+        status=status.HTTP_200_OK,
+    )
+
+
+def log_rows(hook, outcomes, channel, sender=None, size=0, body=None):
+    """A row in the hook's log for each outcome; what was sent is kept with the first only."""
+    IntakeDelivery.objects.bulk_create(
+        [
+            IntakeDelivery(
+                workspace_id=hook.workspace_id,
+                hook_id=hook.id,
+                channel=channel,
+                status=outcome.status,
+                result=outcome.result,
+                code=outcome.code,
+                reason=outcome.reason,
+                work_item=outcome.issue if outcome.issue is not None and outcome.issue.pk else None,
+                external_id=(outcome.external_id or "")[:EXTERNAL_ID_LIMIT] or None,
+                sender=sender,
+                size=size,
+                body=body if i == 0 else None,
+            )
+            for i, outcome in enumerate(outcomes)
+        ]
+    )
 
 
 def record(request, seen, response):
-    """The delivery's row in the log, once its answer is known. It is written after the delivery's own
+    """The delivery's rows in the log, once its answer is known. They are written after the delivery's own
     transaction, so a refused delivery is kept with its reason. A failure here is logged and changes no answer."""
     if seen.hook is None:
         return
-    data = response.data if isinstance(response.data, dict) else {}
-    if response.status_code < 400:
-        result = DeliveryResult.CREATED if response.status_code == status.HTTP_201_CREATED else DeliveryResult.UPDATED
-        code = reason = None
-    else:
-        result = DeliveryResult.REFUSED
-        code = str(data.get("code") or "error")[:40]
-        reason = str(data.get("error") or "")
+    outcomes = seen.outcomes
+    if not outcomes:
+        data = response.data if isinstance(response.data, dict) else {}
+        if response.status_code < 400:
+            created = response.status_code == status.HTTP_201_CREATED
+            result, code, reason = (DeliveryResult.CREATED if created else DeliveryResult.UPDATED), None, None
+        else:
+            result = DeliveryResult.REFUSED
+            code = str(data.get("code") or "error")[:40]
+            reason = str(data.get("error") or "")
+        issue = seen.issue if seen.issue is not None and seen.issue.pk else None
+        outcomes = [Outcome(response.status_code, result, code, reason, issue, seen.external_id)]
     raw = seen.raw
-    body = raw.decode("utf-8", errors="replace") if seen.trusted and raw is not None and len(raw) <= BODY_KEPT else None
+    keep = seen.trusted and not seen.secret_body and raw is not None and len(raw) <= BODY_KEPT
     try:
-        IntakeDelivery.objects.create(
-            workspace_id=seen.hook.workspace_id,
-            hook_id=seen.hook.id,
-            status=response.status_code,
-            result=result,
-            code=code,
-            reason=reason,
-            work_item=seen.issue if seen.issue is not None and seen.issue.pk else None,
-            external_id=seen.external_id,
+        log_rows(
+            seen.hook,
+            outcomes,
+            seen.channel,
             sender=(DeliveryRate().get_ident(request) or "")[:100] or None,
             size=len(raw) if raw is not None else size_of(request),
-            body=body,
+            body=raw.decode("utf-8", errors="replace") if keep else None,
         )
     except Exception as problem:  # the hook removed meanwhile, or the database: the sender still gets its answer
         log_exception(problem)
@@ -802,6 +1150,7 @@ def delivery_dict(delivery, slug, with_body=False):
     answer = {
         "id": delivery.id,
         "at": delivery.created_at,
+        "channel": delivery.channel,
         "status": delivery.status,
         "result": delivery.result,
         "code": delivery.code,
@@ -817,8 +1166,12 @@ def delivery_dict(delivery, slug, with_body=False):
         answer["body_note"] = (
             None
             if delivery.body is not None
-            else "Not kept: it did not carry the hook's secret."
-            if delivery.code in ("no_secret", "wrong_secret")
+            else "Not kept: it did not carry the hook's secret, or its signature."
+            if delivery.code in ("no_secret", "wrong_secret", "wrong_signature", "not_verified", "no_signing_key")
+            else "Not kept: what Notion sent is the hook's new signing key."
+            if delivery.code == "verification"
+            else "Not kept: it was pulled from the source."
+            if delivery.channel == DeliveryChannel.PULL
             else f"Not kept: it is larger than {BODY_KEPT // 1024} KB."
             if delivery.size > BODY_KEPT
             else "Not kept."

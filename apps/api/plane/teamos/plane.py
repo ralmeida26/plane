@@ -11,6 +11,7 @@ from plane.api.middleware.api_authentication import APIKeyAuthentication
 from plane.api.rate_limit import ApiKeyRateThrottle
 from plane.app.permissions import ROLE
 from plane.authentication.session import BaseSessionAuthentication
+from plane.authentication.utils.host import base_host as auth_base_host
 from plane.authentication.adapter.error import AUTHENTICATION_ERROR_CODES, AuthenticationException
 from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import (
@@ -33,11 +34,13 @@ from plane.db.models import (
 )
 from plane.db.models.session import SessionStore
 from plane.license.models import Instance, InstanceAdmin
+from plane.license.utils.encryption import decrypt_data, encrypt_data
 from plane.license.utils.instance_value import get_configuration_value
 from plane.utils.cache import invalidate_cache_directly
 from plane.utils.content_validator import validate_html_content
 from plane.utils.host import base_host
 from plane.utils.exception_logger import log_exception
+from plane.utils.url_security import pinned_fetch
 
 __all__ = [
     "APIKeyAuthentication",
@@ -66,10 +69,14 @@ __all__ = [
     "WorkspaceMember",
     "WorkspaceMemberInvite",
     "add_project_member",
+    "auth_base_host",
     "base_host",
     "add_comment",
     "archive_work_item",
     "create_work_item",
+    "decrypt_data",
+    "encrypt_data",
+    "pinned_fetch",
     "restore_work_item",
     "update_work_item",
     "get_configuration_value",

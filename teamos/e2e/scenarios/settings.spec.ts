@@ -3,7 +3,7 @@ import { expect, test } from "../fixtures";
 type Listing = { settings: { key: string; value: unknown }[]; can_edit: boolean; changed?: string[]; error?: string };
 
 /**
- * The workspace's own settings: someone who may edit the org chart changes them, the change is in the audit
+ * The workspace's own settings: someone who may manage the company set-up changes them, the change is in the audit
  * trail, and the Org structure page calls a level by the company's word. Someone who may not is refused with
  * the reason. The word is set back to "Level" at the end, since the other scenarios read the page too.
  */
@@ -12,10 +12,10 @@ test("Settings changes are kept in the audit trail, and the level word reaches t
   signedIn,
 }) => {
   const editor =
-    scenario.people.find((p) => p.expect.may["Edit the org chart"]?.[0] === "yes" && p.plane_role !== "admin") ??
+    scenario.people.find((p) => p.expect.may["Manage the company set-up"]?.[0] === "yes" && p.plane_role !== "admin") ??
     scenario.people.find((p) => p.plane_role === "admin");
   const other = scenario.people.find(
-    (p) => p.plane_role !== "guest" && p.expect.may["Edit the org chart"]?.[0] === "no"
+    (p) => p.plane_role !== "guest" && p.expect.may["Manage the company set-up"]?.[0] === "no"
   );
   if (!editor || !other)
     throw new Error(`${scenario.company.id} needs someone who may edit the chart and someone who may not.`);
@@ -72,7 +72,7 @@ test("Settings changes are kept in the audit trail, and the level word reaches t
       read: 200,
       status: 403,
       error:
-        "You may not change this workspace's settings: only an admin of the workspace, or a role that may edit the org chart, changes them.",
+        "You may not change this workspace's settings: only an admin of the workspace, or a role that may manage the company set-up, changes them.",
     });
   } finally {
     const back = await change({ level_term: "Level", open_task_limit: 10 });
