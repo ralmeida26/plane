@@ -7,7 +7,7 @@ from .activity import Audit, Notification, NotificationPref, Setting
 from .dashboards import Dashboard, Widget
 from .fields import Field, FieldOption, FieldValue
 from .flow import EscalationStep, TaskSchedule, TaskTypeTransition
-from .intake import IntakeHook
+from .intake import IntakeDelivery, IntakeHook
 from .org import Department, Level, ManagerSnapshot, Person, PersonHistory, Role
 from .tasks import IntakeTemplate, IntakeTemplateField, IntakeTemplateFirstType, Task, TaskType, TaskTypeField
 from .templates import WorkItemTemplate, WorkItemTemplateField
@@ -20,6 +20,7 @@ __all__ = [
     "Field",
     "FieldOption",
     "FieldValue",
+    "IntakeDelivery",
     "IntakeHook",
     "IntakeTemplate",
     "IntakeTemplateField",
