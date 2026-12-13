@@ -451,3 +451,10 @@ export type TTeamosCreateFields = {
   template_id: string | null;
   values: Record<string, string>;
 };
+
+/** What "Run the rules now" did (task_rules.run_now): each job's count or "failed: …", in words. */
+export type TTeamosRulesRun = {
+  ran: Record<string, number | string>;
+  summary: string;
+  failed: string[];
+};

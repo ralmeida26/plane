@@ -1,0 +1,112 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "../fixtures";
+
+/** A call to Plane's or our API as the signed-in person: the status and the answer. */
+async function call(page: Page, method: string, path: string, body?: object) {
+  return page.evaluate(
+    async ({ method: how, path: where, body: what }) => {
+      const init: RequestInit = { method: how, credentials: "include" };
+      if (what) {
+        init.headers = { "Content-Type": "application/json" };
+        init.body = JSON.stringify(what);
+      }
+      const answer = await fetch(where, init);
+      return { status: answer.status, body: (await answer.json().catch(() => ({}))) as Record<string, unknown> };
+    },
+    { method, path, body }
+  );
+}
+
+type State = { id: string; group: string };
+
+/**
+ * The task rules (apps/api/plane/teamos/task_rules.py) in the real stack: a change made through Plane's own API
+ * reaches our reactions through Plane's worker. An admin picks a new Tasks project and makes two task types, the
+ * second following the first; a member makes a task of the first, starts it in Plane (it gets a start date) and
+ * date) and completes it (the task that follows is made).
+ * The types are retired, and the project archived, at the end.
+ */
+test("The task rules react to Plane's own changes", async ({ scenario, signedIn }) => {
+  const root = scenario.people.find((p) => p.plane_role === "admin");
+  const member = scenario.people.find(
+    (p) => p.plane_role === "member" && p.role && p.expect.may["Create tickets"]?.[0] === "yes"
+  );
+  if (!root || !member) throw new Error(`${scenario.company.id} needs an admin and a member who may create tickets.`);
+  const api = `/api/teamos/workspaces/${scenario.slug}`;
+  const code = `R${Date.now().toString(36).slice(-5).toUpperCase()}`;
+  const admin = await signedIn(root.key);
+  await admin.goto(`/${scenario.slug}/teamos/`);
+  const cleanup: string[] = [];
+  let projectId = "";
+
+  try {
+    const project = await call(admin, "POST", `/api/workspaces/${scenario.slug}/projects/`, {
+      name: `Rules ${code}`,
+      identifier: code,
+      network: 2,
+    });
+    expect(project.status).toBe(201);
+    projectId = project.body.id as string;
+    expect((await call(admin, "PUT", `${api}/tasks/project/`, { project_id: projectId })).status).toBe(200);
+
+    const listing = await call(admin, "GET", `${api}/task-types/`);
+    const department = (listing.body.options as { departments: { id: string }[] }).departments[0];
+    const follow = await call(admin, "POST", `${api}/task-types/`, {
+      name: `Follow ${code}`,
+      default_department_id: department.id,
+    });
+    expect(follow.status).toBe(201);
+    cleanup.unshift(`${api}/task-types/${String(follow.body.id)}/`);
+    const check = await call(admin, "POST", `${api}/task-types/`, {
+      name: `Check ${code}`,
+      default_department_id: department.id,
+      transitions: [{ to_type_id: follow.body.id, trigger: "completed" }],
+    });
+    expect(check.status).toBe(201);
+    cleanup.unshift(`${api}/task-types/${String(check.body.id)}/`);
+
+    const page = await signedIn(member.key);
+    await page.goto(`/${scenario.slug}/teamos/`);
+    const me = (await call(page, "GET", "/api/users/me/")).body.id as string;
+    const project = `/api/workspaces/${scenario.slug}/projects/${projectId}`;
+    const states = (await call(page, "GET", `${project}/states/`)).body as unknown as State[];
+    const created = await call(page, "POST", `${api}/tasks/`, {
+      name: `Look at it ${code}`,
+      type_id: check.body.id,
+      owner_user_id: me,
+    });
+    expect(created.status).toBe(201);
+    const taskId = (created.body.task as { id: string }).id;
+    const plane = `${project}/issues/${taskId}/`;
+    const stateOf = (group: string) => states.find((s) => s.group === group)!.id;
+
+    // Started in Plane: it gets a start date.
+    expect((await call(page, "PATCH", plane, { state_id: stateOf("started") })).status).toBeLessThan(300);
+    await expect
+      .poll(async () => (await call(page, "GET", plane)).body.start_date, { timeout: 30_000 })
+      .toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    // Completed in Plane: the task that follows is made, a work item of the same project.
+    expect((await call(page, "PATCH", plane, { state_id: stateOf("completed") })).status).toBeLessThan(300);
+    await expect
+      .poll(
+        async () => {
+          await page.goto(`/${scenario.slug}/projects/${projectId}/issues/`);
+          return page.getByText(`Follow ${code}`).count();
+        },
+        { timeout: 30_000 }
+      )
+      .toBeGreaterThan(0);
+
+  } finally {
+    // One after another: the type that leads to the other first; then the project.
+    await cleanup.reduce(
+      (before, path) => before.then(async () => expect((await call(admin, "DELETE", path)).status).toBe(200)),
+      Promise.resolve()
+    );
+    if (projectId)
+      expect(
+        (await call(admin, "POST", `/api/workspaces/${scenario.slug}/projects/${projectId}/archive/`)).status
+      ).toBeLessThan(300);
+  }
+});
