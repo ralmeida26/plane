@@ -5,9 +5,12 @@
 dashboard, "Start from") and then changes as they like. A template is code, not a row: the dashboard made from it
 is an ordinary dashboard with its own widgets, so changing it changes no template and no one else's dashboard.
 
-test-plane had a fixed page of figures, its Dashboard (static/dashboard.html). It is the "Work overview"
-template here, its tiles, charts and table as widgets that
-count the work items of the projects of whoever looks.
+test-plane had two fixed pages of figures: its Dashboard (static/dashboard.html) and the Survey KPI
+(static/blank.html). The first is the "Work overview" template here, its tiles, charts and table as widgets that
+count the work items of the projects of whoever looks. The second, the Survey KPI, is not a template: it is a
+dashboard a company makes of ordinary widgets with measures (widgets.py), on the project it is about, and shares
+with its people, who copy it if they want their own. A template is for figures every company wants; register() and
+available are there for one a module offers only where it is on.
 """
 
 from dataclasses import dataclass, field
