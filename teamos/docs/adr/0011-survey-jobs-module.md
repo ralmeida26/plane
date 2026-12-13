@@ -22,7 +22,7 @@ Settled without the owner: clocking in someone else is for an admin of the proje
 ## Consequences
 
 - A company without surveyors sees nothing of it: no buttons, no rule, no table rows.
-- The Survey KPI counts rows, not comments, so it does not depend on comments nobody may edit or delete; a comment deleted by hand no longer loses a visit.
+- A visit is a row, not comments, so it does not depend on comments anybody may edit or delete; a comment deleted by hand no longer loses a visit. (The Survey KPI turned out a dashboard of general measures, which read Plane's record of state changes instead: [0012](0012-kpis-are-dashboards-of-measures.md).)
 - A visit can only be open once per job (a database constraint), and two picks at the same moment take turns (the job is locked while it changes), where survey.sh relied on Plane refusing a second comment with the same external id.
 - The priority rule adds marked lines to two of Plane's update views and five places in Plane's pages that now show the server's reason; a Plane release that moves them breaks the marker check or the e2e scenario, not silently the rule. Plane's Intake and bulk operations are not checked.
 - Visits made by test-plane's script (comments) are not carried over; TeamOS starts with no visits.

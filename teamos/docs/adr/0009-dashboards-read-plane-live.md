@@ -1,6 +1,6 @@
 # 0009. Dashboards are data, and their widgets read Plane's tables live
 
-- Status: Accepted
+- Status: Accepted; amended by [0012](0012-kpis-are-dashboards-of-measures.md)
 - Date: 2026-12-13
 
 ## Context
@@ -21,6 +21,6 @@ Dashboards and widgets are data (`teamos_dashboard`, `teamos_widget`): any numbe
 
 - Nothing to keep in step: a widget is as current as Plane, and no copy can leak what someone may not see.
 - Each widget costs a query when it is shown. The queries use Plane's own indexes; a company with very many work items may need indexes of ours later, on our tables only ([0004](0004-own-tables-in-plane-database.md)).
-- A new kind of widget is a function in `widgets.py` and a component in the web app, not a new page; the old Dashboard and Survey KPI pages become templates a company copies.
-- Templates are code (`dashboard_templates.py`), not rows: a dashboard made from one, or copied from another, is an ordinary dashboard with its own widgets, so a company changes its copy without changing the template or anyone else's dashboard, and a template that changes in a later release changes no dashboard already made from it. A module adds its own (the surveyor module, the Survey KPI).
+- A new kind of widget is a function in `widgets.py` and a component in the web app, not a new page; the old Dashboard becomes a template a company copies, and the Survey KPI a dashboard of general measures ([0012](0012-kpis-are-dashboards-of-measures.md)).
+- Templates are code (`dashboard_templates.py`), not rows: a dashboard made from one, or copied from another, is an ordinary dashboard with its own widgets, so a company changes its copy without changing the template or anyone else's dashboard, and a template that changes in a later release changes no dashboard already made from it. A module may add its own; the Survey KPI is not one ([0012](0012-kpis-are-dashboards-of-measures.md)).
 - A widget on a project the viewer is not in counts nothing there, and says so without naming it.

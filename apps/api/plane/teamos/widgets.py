@@ -15,9 +15,18 @@ checks them (Kind.clean) and counts (data). Every kind that counts work items ta
 (clean_filters, filtered). The kinds are those test-plane's two pages drew, chosen from what they computed: the
 Number (its tiles), the Bar chart (shares by state and priority, workload by assignee), the Line chart (created and
 completed, completed by project, per day, week or month), the Table (by project), the Work item list (the work
-items behind a tile) and the Leaderboard (the Survey KPI's most and least busy). Another module adds its own kinds
-with register().
+items behind a tile) and the Leaderboard (who has the most, or the fewest).
+
+A figure is a measure of the work items (MEASURES): how many there are, how many were completed, and the time they
+spent in progress, read from Plane's own record of state changes. So a KPI, test-plane's Survey KPI among them, is
+an ordinary dashboard of these widgets pointed at a project, with no widget, page or table of its own: the Number
+compares its measure with the period before, the Leaderboard ranks people by it, the Table puts the measures in
+columns and the Line chart draws them over time. A widget's title, and the label of each figure it shows (Kind.
+figures: a table's columns, a chart's lines), are what its readers read, in the company's own words.
+Another module may add its own kinds with register().
 """
+
+from collections import defaultdict
 
 import datetime
 import uuid
@@ -33,7 +42,7 @@ from django.utils import timezone
 from .errors import TeamosError
 from .permissions import workspace_today
 from .field_values import person_name
-from .plane import ROLE, Issue, IssueAssignee, Project, ProjectMember, User
+from .plane import ROLE, Issue, IssueActivity, IssueAssignee, Project, ProjectMember, State, User
 
 GROUPS = ("backlog", "unstarted", "started", "completed", "cancelled")
 OPEN_GROUPS = ("backlog", "unstarted", "started")
@@ -265,18 +274,201 @@ class Kind:
     data: Callable
     options: tuple = field(default=())
     filters: bool = True  # whether it counts work items, with the filters every such kind takes
+    figures: tuple = field(default=())  # Figure: what it shows, each with a label its readers may rename
 
     def clean(self, workspace, config, strict=True):
         out = clean_filters(workspace, config, strict) if self.filters else {}
         for option in self.options:
             out[option.key] = option.clean(config)
+        if out.get("compare") and out.get("period") == "all":
+            raise invalid("compare", "Compare with the period before: choose a period; All time has none before it.")
+        if self.figures:
+            out["labels"] = clean_labels(config, self.figures)
         return out
+
+
+@dataclass(frozen=True)
+class Figure:
+    """A figure a widget shows (a table's column, a chart's line), its label, and when it is shown: only while
+    the option `when` names (key, value) has that value."""
+
+    id: str
+    label: str
+    when: tuple = ()
+
+    def as_dict(self):
+        return {
+            "id": self.id,
+            "label": self.label,
+            "when": {"key": self.when[0], "value": self.when[1]} if self.when else None,
+        }
+
+
+MAX_LABEL = 40
+
+
+def clean_labels(config, figures):
+    """{figure id: its readers' name for it}: the labels given, each trimmed; an empty one keeps the usual name."""
+    labels = config.get("labels") or {}
+    if not isinstance(labels, dict):
+        raise invalid("labels", "Labels: a JSON object, a label for each figure by its id.")
+    ids = [f.id for f in figures]
+    out = {}
+    for key, text in labels.items():
+        if key not in ids:
+            raise invalid("labels", f'Labels: there is no figure "{key}". The figures are: {", ".join(ids)}.')
+        if not isinstance(text, str) or len(text.strip()) > MAX_LABEL:
+            raise invalid("labels", f"Labels: each is a text of up to {MAX_LABEL} characters.")
+        if text.strip():
+            out[key] = text.strip()
+    return out
+
+
+def labelled(config, figure_id, usual):
+    return config.get("labels", {}).get(figure_id) or usual
+
+
+# ---- Measures: what a figure is --------------------------------------------------------------------------
+# items         how many work items, created in the period (what every counting widget counted before).
+# completed     how many were completed in the period.
+# average_time  of the work items completed in the period, the mean time each spent in progress.
+# total_time    the time its work items spent in progress during the period, a stretch still open up to now.
+# In progress is a state of the started group. Its stretches come from Plane's own record of state changes
+# (IssueActivity, field "state"), so the work items of any project have them: a survey job goes in progress when a
+# surveyor clocks in and out of it on Submit or Release (surveys.py). Times are whole minutes.
+MEASURES = {
+    "items": "Work items",
+    "completed": "Completed",
+    "average_time": "Average time in progress",
+    "total_time": "Total time in progress",
+}
+TIMES = ("average_time", "total_time")
+MEASURE = Option(
+    "measure",
+    "Measure",
+    tuple(MEASURES.items()),
+    "items",
+    "Work items: created in the period. Completed, and the average time in progress of those completed: completed "
+    "in it. Total time in progress: spent in it.",
+)
+COMPARE = yes_no("compare", "Compare with the period before", "The same length of time just before the period.")
+
+
+def whole(minutes):
+    return None if minutes is None else int(round(minutes))
+
+
+def window(period, now):
+    """(start, end) of the period: start None for all time."""
+    return period_start(period, now), now
+
+
+def window_before(period, now):
+    """(start, end) of the same length of time just before the period, or None for all time."""
+    start = period_start(period, now)
+    return None if start is None else (period_start(period, start), start)
+
+
+def within(items, at, start, end):
+    items = items.filter(**{f"{at}__lt": end})
+    return items.filter(**{f"{at}__gte": start}) if start else items
+
+
+def completed_within(items, start, end):
+    return within(items.filter(state__group="completed", completed_at__isnull=False), "completed_at", start, end)
+
+
+def stretches(items, now):
+    """{work item id: [(start, end)]}: the stretches these work items spent in a state of the started group, from
+    their creation and Plane's record of their state changes; one still open ends now."""
+    changes = defaultdict(list)
+    rows = IssueActivity.objects.filter(issue_id__in=items.values("id"), field="state", deleted_at__isnull=True)
+    for issue_id, old, new, at in rows.order_by("created_at").values_list(
+        "issue_id", "old_identifier", "new_identifier", "created_at"
+    ):
+        changes[issue_id].append((old, new, at))
+    first = list(items.values_list("id", "created_at", "state_id"))
+    states = {old for found in changes.values() for old, _, _ in found[:1]} | {row[2] for row in first}
+    states |= {new for found in changes.values() for _, new, _ in found}
+    started = set(
+        State.all_state_objects.filter(id__in=[s for s in states if s], group="started").values_list("id", flat=True)
+    )
+    out = {}
+    for issue_id, created, current in first:
+        found = changes.get(issue_id, [])
+        state, since, spans = (found[0][0] if found else current), created, []
+        for _old, new, at in found:
+            if state in started:
+                spans.append((since, at))
+            state, since = new, at
+        if state in started:
+            spans.append((since, now))
+        if spans:
+            out[issue_id] = spans
+    return out
+
+
+def minutes_in(spans, start=None, end=None):
+    """The minutes of these stretches between start and end (either None: no bound)."""
+    total = 0.0
+    for begun, ended in spans:
+        begun, ended = max(begun, start) if start else begun, min(ended, end) if end else ended
+        total += max(0.0, (ended - begun).total_seconds())
+    return total / 60
+
+
+def per_item(items, measure, start, end):
+    """{work item id: its value}: 1 for each counted work item, minutes for a time; only those the measure counts."""
+    if measure == "items":
+        return dict.fromkeys(within(items, "created_at", start, end).values_list("id", flat=True), 1)
+    if measure == "completed":
+        return dict.fromkeys(completed_within(items, start, end).values_list("id", flat=True), 1)
+    if measure == "average_time":
+        spans = stretches(completed_within(items, start, end), end)
+        return {key: minutes_in(found) for key, found in spans.items() if minutes_in(found) > 0}
+    if start:
+        moved = IssueActivity.objects.filter(field="state", created_at__gte=start).values("issue_id")
+        items = items.filter(Q(state__group="started") | Q(id__in=moved))
+    spans = stretches(items, end)
+    times = {key: minutes_in(found, start, end) for key, found in spans.items()}
+    return {key: value for key, value in times.items() if value > 0}
+
+
+def combined(values, measure):
+    """The measure of a set of work items, from their values: a count, a total, or a mean (None without any)."""
+    values = list(values)
+    if measure == "average_time":
+        return whole(sum(values) / len(values)) if values else None
+    return whole(sum(values)) if measure == "total_time" else len(values)
+
+
+def measured(items, measure, start, end):
+    if measure == "items":
+        return within(items, "created_at", start, end).count()
+    if measure == "completed":
+        return completed_within(items, start, end).count()
+    return combined(per_item(items, measure, start, end).values(), measure)
+
+
+def by_assignee(items, values):
+    """{assignee: [the values of their work items]}, from per_item's values."""
+    out = defaultdict(list)
+    for issue_id, assignee_id in assignments(items).values_list("issue_id", "assignee_id"):
+        if issue_id in values:
+            out[assignee_id].append(values[issue_id])
+    return out
 
 
 # ---- Number -------------------------------------------------------------------------------------------
 def count_data(access, config):
-    items, extra = scoped(access, config)
-    return {"value": items.count(), **extra}
+    """The measure over the period; with compare, also over the same length of time just before it."""
+    items, extra = scoped(access, {**config, "period": "all"})
+    now, measure = timezone.now(), config["measure"]
+    out = {"measure": measure, "value": measured(items, measure, *window(config["period"], now)), "before": None}
+    earlier = window_before(config["period"], now) if config["compare"] else None
+    if earlier:
+        out["before"] = measured(items, measure, *earlier)
+    return {**out, "compared": earlier is not None, **extra}
 
 
 # ---- Bar chart: work items counted by state, priority, assignee or project -----------------------------
@@ -342,7 +534,12 @@ def bar_data(access, config):
 LINE_SERIES = Option(
     "series",
     "Lines",
-    (("flow", "Created and completed"), ("completed_by_project", "Completed, one line per project")),
+    (
+        ("flow", "Created and completed"),
+        ("completed_by_project", "Completed, one line per project"),
+        ("average_time", "Average time in progress, of those completed"),
+        ("total_time", "Total time in progress"),
+    ),
     "flow",
 )
 MAX_LINES = 6  # beyond it, the projects with the fewest completed are one line, "Other projects"
@@ -397,7 +594,30 @@ def per_bucket(rows, days, key=None):
     return out if key else out.get(None, [0] * len(days))
 
 
+def time_line(access, config):
+    """One line: the time measure per bucket of the period (each bucket from its first day to the next's)."""
+    items, extra = scoped(access, {**config, "period": "all"})
+    unit, days, zone = buckets(access, items, config["period"])
+    now, measure = timezone.now(), config["series"]
+    starts = [datetime.datetime.combine(day, datetime.time.min, tzinfo=zone) for day in days]
+    values = [
+        measured(items, measure, start, min(now, starts[k + 1]) if k + 1 < len(starts) else now)
+        for k, start in enumerate(starts)
+    ]
+    line = {"id": measure, "label": labelled(config, measure, MEASURES[measure]), "values": values}
+    return {
+        "unit": unit,
+        "points": [day.isoformat() for day in days],
+        "series": [line],
+        "more": 0,
+        "minutes": True,
+        **extra,
+    }
+
+
 def line_data(access, config):
+    if config["series"] in TIMES:
+        return time_line(access, config)
     items, extra = scoped(access, config)
     unit, days, zone = buckets(access, items, config["period"])
     trunc = TRUNC[unit]
@@ -408,10 +628,10 @@ def line_data(access, config):
     if config["series"] == "flow":
         created = items.annotate(b=trunc("created_at", tzinfo=zone)).values("b").annotate(n=Count("id")).order_by()
         series = [
-            {"id": "created", "label": "Created", "values": per_bucket(created, days)},
+            {"id": "created", "label": labelled(config, "created", "Created"), "values": per_bucket(created, days)},
             {
                 "id": "completed",
-                "label": "Completed",
+                "label": labelled(config, "completed", "Completed"),
                 "values": per_bucket(completed.values("b").annotate(n=Count("id")).order_by(), days),
             },
         ]
@@ -427,7 +647,14 @@ def line_data(access, config):
             other = [sum(values) for values in zip(*(row["values"] for row in rest))]
             rows, more = [*kept, {"id": "other", "label": "Other projects", "values": other}], len(rest)
         series = rows
-    return {"unit": unit, "points": [day.isoformat() for day in days], "series": series, "more": more, **extra}
+    return {
+        "unit": unit,
+        "points": [day.isoformat() for day in days],
+        "series": series,
+        "more": more,
+        "minutes": False,
+        **extra,
+    }
 
 
 # ---- Table: by project or by assignee, with the work items in each state and the overdue ones -----------
@@ -439,6 +666,19 @@ COLUMNS = (
     ("completed", "Completed"),
     ("cancelled", "Cancelled"),
     ("overdue", "Overdue"),
+)
+TIME_COLUMNS = (
+    ("completed", "Completed"),
+    ("average_time", "Average time in progress"),
+    ("total_time", "Total time in progress"),
+)
+TABLE_COLUMNS = Option(
+    "columns",
+    "Columns",
+    (("states", "Work items by state"), ("measures", "Completed and time in progress")),
+    "states",
+    "By state: its work items created in the period, by their state now. Completed and time in progress: as the "
+    "measures count them.",
 )
 MAX_ROWS = 50
 
@@ -455,7 +695,53 @@ def table_values(groups, overdue):
     }
 
 
+def measure_rows(access, config):
+    """The table with a column per measure (TIME_COLUMNS): each row's work items completed in the period, their
+    average time in progress, and the time its work items spent in progress during the period."""
+    items, extra = scoped(access, {**config, "period": "all"})
+    start, end = window(config["period"], timezone.now())
+    values = {key: per_item(items, key, start, end) for key, _ in TIME_COLUMNS}
+
+    def row(chosen):
+        return {key: combined([values[key][i] for i in chosen if i in values[key]], key) for key, _ in TIME_COLUMNS}
+
+    if config["rows"] == "project":
+        mine = defaultdict(set)
+        counted = set().union(*values.values())
+        for issue_id, project_id in items.filter(id__in=counted).values_list("id", "project_id"):
+            mine[project_id].add(issue_id)
+        rows = [
+            {"id": p.id, "label": p.name, "identifier": p.identifier, **row(mine.get(p.id, set()))}
+            for p in projects_in_scope(access, config)
+        ]
+        tail = []
+    else:
+        mine = defaultdict(set)
+        for issue_id, assignee_id in assignments(items).values_list("issue_id", "assignee_id"):
+            if any(issue_id in v for v in values.values()):
+                mine[assignee_id].add(issue_id)
+        names = names_of(mine)
+        rows = [{"id": key, "label": names.get(key, "Former member"), **row(found)} for key, found in mine.items()]
+        alone = set().union(*values.values()) - set(assignments(items).values_list("issue_id", flat=True))
+        tail = [{"id": None, "label": "Unassigned", **row(alone)}] if alone else []
+    rows = sorted(rows, key=lambda r: (-(r["completed"] or 0), -(r["total_time"] or 0), r["label"].lower()))
+    rows, more = rows[:MAX_ROWS], max(0, len(rows) - MAX_ROWS)
+    rows += tail
+    every = set().union(*values.values())
+    return {
+        "rows_by": config["rows"],
+        "columns": [{"id": key, "label": labelled(config, key, label)} for key, label in TIME_COLUMNS],
+        "rows": rows,
+        "totals": row(every) if len(rows) > 1 else None,
+        "more": more,
+        "notes": [TWICE] if config["rows"] == "assignee" else [],
+        **extra,
+    }
+
+
 def table_data(access, config):
+    if config["columns"] == "measures":
+        return measure_rows(access, config)
     items, extra = scoped(access, config)
     late = items.filter(target_date__lt=workspace_today(access.workspace), state__group__in=OPEN_GROUPS)
     if config["rows"] == "project":
@@ -491,7 +777,7 @@ def table_data(access, config):
         totals = table_values(group_counts(items), late.count())
     return {
         "rows_by": config["rows"],
-        "columns": [{"id": key, "label": label} for key, label in COLUMNS],
+        "columns": [{"id": key, "label": labelled(config, key, label)} for key, label in COLUMNS],
         "rows": rows,
         "totals": totals,
         "more": more,
@@ -561,9 +847,11 @@ LEADER_SIZE = Option("limit", "People", ((3, "3"), (5, "5"), (10, "10")), 3)
 
 
 def leaderboard_data(access, config):
-    """The members (not guests) of the projects it counts, each with how many of its work items are assigned to
-    them; someone with none counts 0, so the fewest first shows who has the least on their plate."""
-    items, extra = scoped(access, config)
+    """The members (not guests) of the projects it counts, each with the measure of the work items assigned to
+    them; someone with none counts 0, so the fewest first shows who has the least on their plate. For the average
+    time, someone with no work item completed has no figure and is left out."""
+    items, extra = scoped(access, {**config, "period": "all"})
+    measure = config["measure"]
     people = (
         ProjectMember.objects.filter(
             project_id__in=projects_in_scope(access, config).values("id"),
@@ -574,18 +862,19 @@ def leaderboard_data(access, config):
         .values_list("member_id", flat=True)
         .distinct()
     )
-    counts = dict(
-        assignments(items)
-        .filter(assignee_id__in=people)
-        .values_list("assignee_id")
-        .annotate(n=Count("issue_id", distinct=True))
-        .order_by()
-    )
+    values = by_assignee(items, per_item(items, measure, *window(config["period"], timezone.now())))
     names = names_of(set(people))
-    rows = [{"id": key, "name": name, "value": counts.get(key, 0)} for key, name in names.items()]
+    rows = [{"id": key, "name": name, "value": combined(values.get(key, []), measure)} for key, name in names.items()]
+    rows = [row for row in rows if row["value"] is not None]
     sign = -1 if config["order"] == "most" else 1
     rows.sort(key=lambda row: (sign * row["value"], row["name"].lower()))
-    return {"order": config["order"], "people": rows[: config["limit"]], "population": len(rows), **extra}
+    return {
+        "order": config["order"],
+        "measure": measure,
+        "people": rows[: config["limit"]],
+        "population": len(rows),
+        **extra,
+    }
 
 
 KINDS = {}
@@ -601,10 +890,12 @@ for _kind in (
     Kind(
         key="count",
         label="Number",
-        description="How many work items match its filters, counted for whoever is looking.",
+        description="One figure of the work items that match its filters, for whoever is looking: how many, how "
+        "many were completed, or their time in progress; against the period before if you like.",
         width=3,
         height=1,
         data=count_data,
+        options=(MEASURE, COMPARE),
     ),
     Kind(
         key="bar",
@@ -618,21 +909,31 @@ for _kind in (
     Kind(
         key="line",
         label="Line chart",
-        description="Its work items created and completed per day, week or month over its period.",
+        description="Its work items created and completed, or their time in progress, per day, week or month over "
+        "its period.",
         width=6,
         height=2,
         data=line_data,
         options=(LINE_SERIES,),
+        figures=(
+            Figure("created", "Created", ("series", "flow")),
+            Figure("completed", "Completed", ("series", "flow")),
+            Figure("average_time", MEASURES["average_time"], ("series", "average_time")),
+            Figure("total_time", MEASURES["total_time"], ("series", "total_time")),
+        ),
     ),
     Kind(
         key="table",
         label="Table",
         description="A row per project or per assignee: its work items pending, in progress, completed, "
-        "cancelled and overdue.",
+        "cancelled and overdue, or completed with their time in progress. Each column's label can be renamed.",
         width=12,
         height=2,
         data=table_data,
-        options=(TABLE_ROWS,),
+        options=(TABLE_ROWS, TABLE_COLUMNS),
+        # "completed" is a column of both, so its label is one for both.
+        figures=tuple(Figure(key, label, () if key == "completed" else ("columns", "states")) for key, label in COLUMNS)
+        + tuple(Figure(key, label, ("columns", "measures")) for key, label in TIME_COLUMNS if key != "completed"),
     ),
     Kind(
         key="list",
@@ -646,11 +947,12 @@ for _kind in (
     Kind(
         key="leaderboard",
         label="Leaderboard",
-        description="The members of its projects with the most, or the fewest, of its work items assigned.",
+        description="The members of its projects ranked by a measure of the work items assigned to them: the "
+        "most, or the fewest, work items, completed, or time in progress.",
         width=4,
         height=2,
         data=leaderboard_data,
-        options=(LEADER_ORDER, LEADER_SIZE),
+        options=(MEASURE, LEADER_ORDER, LEADER_SIZE),
     ),
 ):
     register(_kind)
@@ -673,6 +975,7 @@ def kinds_list():
             "height": k.height,
             "filters": k.filters,
             "options": [option.as_dict() for option in k.options],
+            "figures": [figure.as_dict() for figure in k.figures],
         }
         for k in KINDS.values()
     ]

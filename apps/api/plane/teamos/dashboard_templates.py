@@ -7,8 +7,10 @@ is an ordinary dashboard with its own widgets, so changing it changes no templat
 
 test-plane had two fixed pages of figures: its Dashboard (static/dashboard.html) and the Survey KPI
 (static/blank.html). The first is the "Work overview" template here, its tiles, charts and table as widgets that
-count the work items of the projects of whoever looks. The Survey KPI needs the surveyor module's widgets, so that
-module adds its template with register() when it is turned on (available).
+count the work items of the projects of whoever looks. The second, the Survey KPI, is not a template: it is a
+dashboard a company makes of ordinary widgets with measures (widgets.py), pointed at its survey project, and shares
+with its people, who copy it if they want their own. A template is for figures every company wants; register() and
+available are there for one a module offers only where it is on.
 """
 
 from dataclasses import dataclass, field

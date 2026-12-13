@@ -15,6 +15,7 @@ Each file here records one decision about TeamOS: what we knew, what we chose, a
 | [0009](0009-dashboards-read-plane-live.md)            | Dashboards are data, and their widgets read Plane's tables live                | Accepted |
 | [0010](0010-inbound-webhooks.md)                      | Inbound webhooks take the sender's own JSON, with a secret per hook            | Accepted |
 | [0011](0011-survey-jobs-module.md)                    | Survey jobs are a module, off until a company turns it on, with visits as rows | Accepted |
+| [0012](0012-kpis-are-dashboards-of-measures.md)       | A KPI is a dashboard of general measures, not widgets of its own               | Accepted |
 
 ## Adding one
 

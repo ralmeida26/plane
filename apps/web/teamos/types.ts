@@ -967,7 +967,17 @@ export type TTeamosWidgetKind = {
   height: number;
   filters: boolean;
   options: TTeamosWidgetOption[];
+  /** What it shows that its readers may name (a table's columns, a chart's lines), each shown only while the
+   * option `when` names has that value. */
+  figures: TTeamosWidgetFigure[];
 };
+
+/** A figure a widget shows and its usual label (widgets.Figure); config.labels renames it. */
+export type TTeamosWidgetFigure = { id: string; label: string; when: { key: string; value: unknown } | null };
+
+/** What a figure is (widgets.MEASURES): how many work items, how many completed, or their time in progress, in
+ * whole minutes. */
+export type TTeamosMeasure = "items" | "completed" | "average_time" | "total_time";
 
 /** A dashboard template (dashboard_templates.py) a new dashboard may start from. */
 export type TTeamosDashboardTemplate = { id: string; name: string; description: string; widget_count: number };
@@ -1018,18 +1028,22 @@ export type TTeamosWidgetInput = {
 export type TTeamosGroupCounts = Record<"backlog" | "unstarted" | "started" | "completed" | "cancelled", number>;
 
 /** A row of a Table widget: a project or an assignee (id null: the unassigned work items). */
+export type TTeamosTableColumn =
+  | "total"
+  | "pending"
+  | "started"
+  | "completed"
+  | "cancelled"
+  | "overdue"
+  | "average_time"
+  | "total_time";
+/** A row of a Table widget: the figures of its columns (by state, or the measures; a time in minutes, null with
+ * nothing to average). */
 export type TTeamosTableRow = {
   id: string | null;
   label: string;
   identifier?: string;
-  total: number;
-  pending: number;
-  started: number;
-  completed: number;
-  cancelled: number;
-  overdue: number;
-};
-export type TTeamosTableColumn = Exclude<keyof TTeamosTableRow, "id" | "label" | "identifier">;
+} & Partial<Record<TTeamosTableColumn, number | null>>;
 
 /** A work item a Work item list widget shows. */
 export type TTeamosListedItem = {
@@ -1050,7 +1064,7 @@ export type TTeamosWidgetData = {
   hidden_projects: number;
   note: string | null;
 } & (
-  | { kind: "count"; value: number }
+  | { kind: "count"; measure: TTeamosMeasure; value: number | null; before: number | null; compared: boolean }
   | {
       kind: "bar";
       by: "state_group" | "priority" | "assignee" | "project";
@@ -1064,6 +1078,8 @@ export type TTeamosWidgetData = {
   | {
       kind: "line";
       unit: "day" | "week" | "month";
+      /** Its values are times in minutes, not counts. */
+      minutes: boolean;
       points: string[];
       series: { id: string; label: string; values: number[] }[];
       more: number;
@@ -1073,7 +1089,7 @@ export type TTeamosWidgetData = {
       rows_by: "project" | "assignee";
       columns: { id: TTeamosTableColumn; label: string }[];
       rows: TTeamosTableRow[];
-      totals: Record<TTeamosTableColumn, number> | null;
+      totals: Partial<Record<TTeamosTableColumn, number | null>> | null;
       more: number;
       notes: string[];
     }
@@ -1081,6 +1097,7 @@ export type TTeamosWidgetData = {
   | {
       kind: "leaderboard";
       order: "most" | "least";
+      measure: TTeamosMeasure;
       people: { id: string; name: string; value: number }[];
       population: number;
     }

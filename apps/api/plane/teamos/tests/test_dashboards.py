@@ -8,10 +8,11 @@ import datetime
 import pytest
 from django.utils import timezone
 
-from plane.db.models import Issue, IssueAssignee, Project, ProjectMember, State, Workspace
+from plane.db.models import Issue, IssueActivity, IssueAssignee, Project, ProjectMember, State, Workspace
 from plane.teamos import dashboards, widgets
 from plane.teamos.models import Dashboard, Widget
 
+from .conftest import make_project
 from .harbour import client_for
 
 LIST = "/api/teamos/workspaces/harbour/dashboards/"
@@ -172,6 +173,8 @@ class TestWidgets:
             "period": "all",
             "assignee": "anyone",
             "overdue": False,
+            "measure": "items",
+            "compare": False,
         }
         assert second["kind_label"] == "Number"
         widgets_now = client_for(board["head"]).get(one(made["id"])).json()["dashboard"]["widgets"]
@@ -265,7 +268,10 @@ class TestWhatWidgetsCount:
         assert value(board["head"], made["id"], widget) == {
             "widget": widget,
             "kind": "count",
+            "measure": "items",
             "value": 4,
+            "before": None,
+            "compared": False,
             "hidden_projects": 0,
             "note": None,
         }
@@ -284,7 +290,10 @@ class TestWhatWidgetsCount:
         assert value(board["handler"], made["id"], widget) | {"widget": None} == {
             "widget": None,
             "kind": "count",
+            "measure": "items",
             "value": 0,
+            "before": None,
+            "compared": False,
             "hidden_projects": 1,
             "note": None,
         }
@@ -361,7 +370,11 @@ class TestKinds:
         [
             ("bar", {"by": "label"}, "Count by: choose one of state_group, priority, assignee, project."),
             ("bar", {"stack": "yes"}, "Split each bar by state: choose one of false, true."),
-            ("line", {"series": "burn"}, "Lines: choose one of flow, completed_by_project."),
+            (
+                "line",
+                {"series": "burn"},
+                "Lines: choose one of flow, completed_by_project, average_time, total_time.",
+            ),
             ("table", {"rows": "label"}, "A row per: choose one of project, assignee."),
             ("list", {"limit": 7}, "Work items at most: choose one of 5, 10, 20, 50."),
             ("list", {"limit": True}, "Work items at most: choose one of 5, 10, 20, 50."),
@@ -572,3 +585,151 @@ class TestTemplatesAndCopies:
         private = make(board["head"], name="Private")
         answer = client_for(board["handler"]).post(LIST, {"name": "Mine", "copy_of": private["id"]}, format="json")
         assert answer.status_code == 404 and answer.json()["error"] == dashboards.NOT_FOUND
+
+
+# ---- measures: completed, and the time in progress from Plane's record of state changes ------------------------
+def ago(days, hours=0.0):
+    return timezone.now() - datetime.timedelta(days=days, hours=hours)
+
+
+@pytest.fixture
+def jobs(company):
+    """Harbour's Surveys project (SVY): the head its admin, the handler a member, and five work items whose state
+    changes Plane recorded, times counted back from now:
+
+    - A (the handler's): Doing for an hour 2 days ago, then Done.
+    - B (the handler's): Doing for an hour 3 days ago, back to To do; Doing for half an hour 2 days ago, then Done.
+    - C (the head's): Doing for two hours yesterday, then Done.
+    - D (the head's): Doing since an hour ago.
+    - E (the handler's): made 45 days ago, Doing for half an hour 40 days ago, then Done (the 30 days before).
+    """
+    ws = company["ws"]
+    project = make_project(company, name="Surveys", identifier="SVY")
+    for who, role in ((company["head"], 20), (company["handler"], 15)):
+        ProjectMember.objects.create(project=project, workspace=ws, member=who, role=role)
+    states = {s.name: s for s in State.objects.filter(project=project)}
+    todo, doing, done = states["To do"], states["Doing"], states["Done"]
+
+    def item(name, who, made, moves):
+        issue = Issue.objects.create(project=project, workspace=ws, name=name, state=todo)
+        IssueAssignee.objects.create(issue=issue, assignee=who, project=project, workspace=ws)
+        state, completed = todo, None
+        for to, at in moves:
+            change = IssueActivity.objects.create(
+                issue=issue,
+                project=project,
+                workspace=ws,
+                verb="updated",
+                field="state",
+                old_value=state.name,
+                new_value=to.name,
+                old_identifier=state.id,
+                new_identifier=to.id,
+                actor=who,
+            )
+            IssueActivity.objects.filter(id=change.id).update(created_at=at)
+            state, completed = to, (at if to.group == "completed" else None)
+        Issue.all_objects.filter(id=issue.id).update(created_at=made, state=state, completed_at=completed)
+        return issue
+
+    handler, head = company["handler"], company["head"]
+    item("A", handler, ago(5), [(doing, ago(2, 5)), (done, ago(2, 4))])
+    item("B", handler, ago(5), [(doing, ago(3, 5)), (todo, ago(3, 4)), (doing, ago(2, 3)), (done, ago(2, 2.5))])
+    item("C", head, ago(4), [(doing, ago(1, 4)), (done, ago(1, 2))])
+    item("D", head, ago(1), [(doing, ago(0, 1))])
+    item("E", handler, ago(45), [(doing, ago(40, 2)), (done, ago(40, 1.5))])
+    return {"project": project, **company}
+
+
+def in_jobs(jobs, **config):
+    return {"projects": [str(jobs["project"].id)], "period": "30d", **config}
+
+
+@pytest.mark.django_db
+class TestMeasures:
+    @pytest.mark.parametrize(
+        ("measure", "now", "before"),
+        [
+            ("items", 4, 1),  # created in the period: A to D; E before it
+            ("completed", 3, 1),  # A, B and C; E before
+            ("average_time", 90, 30),  # A 60, B 60 + 30, C 120; E 30
+            ("total_time", 330, 30),  # 60 + 90 + 120, and D's hour so far
+        ],
+    )
+    def test_a_number_against_the_period_before(self, jobs, measure, now, before):
+        made = make(jobs["head"])
+        config = in_jobs(jobs, measure=measure, compare=True)
+        widget = add(jobs["head"], made["id"], title="T", config=config)
+        data = value(jobs["head"], made["id"], widget["id"])
+        assert (data["measure"], data["value"], data["before"], data["compared"]) == (measure, now, before, True)
+
+    def test_no_period_before_all_time(self, jobs):
+        made = make(jobs["head"])
+        answer = client_for(jobs["head"]).post(
+            widget_url(made["id"]), {"kind": "count", "title": "T", "config": {"compare": True}}, format="json"
+        )
+        assert answer.status_code == 400
+        assert answer.json()["error"] == (
+            "Compare with the period before: choose a period; All time has none before it."
+        )
+
+    def test_a_leaderboard_by_time(self, jobs):
+        made = make(jobs["head"])
+        board = add(jobs["head"], made["id"], kind="leaderboard", title="L", config=in_jobs(jobs, measure="total_time"))
+        people = value(jobs["head"], made["id"], board["id"])["people"]
+        assert [(p["id"], p["value"]) for p in people] == [
+            (str(jobs["head"].id), 180),
+            (str(jobs["handler"].id), 150),
+        ]
+        board = add(
+            jobs["head"], made["id"], kind="leaderboard", title="A", config=in_jobs(jobs, measure="average_time")
+        )
+        people = value(jobs["head"], made["id"], board["id"])["people"]
+        assert [(p["id"], p["value"]) for p in people] == [(str(jobs["head"].id), 120), (str(jobs["handler"].id), 75)]
+
+    def test_a_table_of_measures_with_its_own_labels(self, jobs):
+        made = make(jobs["head"])
+        labels = {"completed": "Surveys", "total_time": "Time on survey", "pending": ""}
+        config = in_jobs(jobs, rows="assignee", columns="measures", labels=labels)
+        widget = add(jobs["head"], made["id"], kind="table", title="By surveyor", config=config)
+        assert widget["config"]["labels"] == {"completed": "Surveys", "total_time": "Time on survey"}
+        data = value(jobs["head"], made["id"], widget["id"])
+        assert [c["label"] for c in data["columns"]] == ["Surveys", "Average time in progress", "Time on survey"]
+        rows = [(r["id"], r["completed"], r["average_time"], r["total_time"]) for r in data["rows"]]
+        assert rows == [(str(jobs["handler"].id), 2, 75, 150), (str(jobs["head"].id), 1, 120, 180)]
+        assert data["totals"] == {"completed": 3, "average_time": 90, "total_time": 330}
+
+    def test_labels_name_figures_the_kind_has(self, jobs):
+        made = make(jobs["head"])
+        answer = client_for(jobs["head"]).post(
+            widget_url(made["id"]),
+            {"kind": "table", "title": "T", "config": {"labels": {"speed": "Speed"}}},
+            format="json",
+        )
+        assert answer.json()["error"] == (
+            'Labels: there is no figure "speed". The figures are: total, pending, started, completed, cancelled, '
+            "overdue, average_time, total_time."
+        )
+        answer = client_for(jobs["head"]).post(
+            widget_url(made["id"]),
+            {"kind": "table", "title": "T", "config": {"labels": {"total": "x" * 41}}},
+            format="json",
+        )
+        assert answer.json()["error"] == "Labels: each is a text of up to 40 characters."
+
+    def test_a_line_of_time_in_progress(self, jobs):
+        made = make(jobs["head"])
+        config = in_jobs(jobs, series="total_time", period="7d", labels={"total_time": "Time on survey"})
+        widget = add(jobs["head"], made["id"], kind="line", title="Time", config=config)
+        data = value(jobs["head"], made["id"], widget["id"])
+        assert data["minutes"] is True and data["unit"] == "day"
+        [line] = data["series"]
+        assert line["label"] == "Time on survey" and sum(line["values"]) == 330
+
+    def test_the_figures_a_kind_offers(self, jobs):
+        kinds = {k["kind"]: k for k in client_for(jobs["head"]).get(LIST).json()["kinds"]}
+        table = {f["id"]: f["when"] for f in kinds["table"]["figures"]}
+        assert table["completed"] is None and table["pending"] == {"key": "columns", "value": "states"}
+        assert table["average_time"] == {"key": "columns", "value": "measures"}
+        assert [o["key"] for o in kinds["count"]["options"]] == ["measure", "compare"]
+        assert kinds["count"]["figures"] == [] and kinds["leaderboard"]["options"][0]["key"] == "measure"

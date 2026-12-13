@@ -23,7 +23,8 @@ the first Started state, and Submitted the first Completed one.
            assignees, unless they were assigned before the pick.
   show     the job, its surveyor and its visits with their times.
 
-Each visit is a teamos_survey_visit row, so its times can be counted (the Survey KPI); a comment that mentions
+Each visit is a teamos_survey_visit row, with its times and how it ended (the Survey KPI is a dashboard of
+general measures, widgets.py, which reads Plane's record of state changes instead); a comment that mentions
 the surveyor, "Clocked in by @name." and "Clocked out by @name, assessment submitted." / "Released by @name,
 back to the queue.", tells the people of the job in Plane's own Activity, as test-plane's comments did. Submit
 and release are for the visit's surveyor, or an admin of the project or of the workspace. A job is locked while

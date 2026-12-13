@@ -44,7 +44,9 @@ async function surveySh(baseURL: string, slug: string, key: string, ...args: str
  * Survey jobs (apps/api/plane/teamos/surveys.py): off until an admin of the workspace turns them on for a project
  * in Admin › Set up. A survey job is refused a priority with the reason, also in Plane's own sidebar. A member of
  * the project clocks in on a job from its properties in Plane's work item page, and submits it; with their API key,
- * teamos/tools/survey.sh picks, shows and releases another, and its refusal says why. Turned off again at the end.
+ * teamos/tools/survey.sh picks, shows and releases another, and its refusal says why. Then the admin makes the
+ * Survey KPI as an ordinary dashboard: a Number of the jobs completed against the week before, added in the editor,
+ * and a Table by surveyor with the measures, its columns renamed. Turned off and deleted again at the end.
  * The API key stays in the test's memory and the script's environment: nothing prints it.
  */
 test("Survey jobs: turned on, picked, submitted and released, with their refusals", async ({
@@ -62,6 +64,8 @@ test("Survey jobs: turned on, picked, submitted and released, with their refusal
   const surveys = `/api/teamos/workspaces/${scenario.slug}/surveys`;
   let projectId = "";
   let tokenId = "";
+  let boardId = "";
+  const boards = `/api/teamos/workspaces/${scenario.slug}/dashboards/`;
   const surveyor = await signedIn(member.key);
 
   try {
@@ -73,7 +77,11 @@ test("Survey jobs: turned on, picked, submitted and released, with their refusal
     expect(made.status).toBe(201);
     projectId = made.body.id as string;
     await surveyor.goto(`/${scenario.slug}/teamos/`);
-    const them = (await call(surveyor, "GET", "/api/users/me/")).body as { id: string; first_name: string };
+    const them = (await call(surveyor, "GET", "/api/users/me/")).body as {
+      id: string;
+      first_name: string;
+      last_name?: string;
+    };
     const joined = await call(admin, "POST", `${plane}/projects/${projectId}/members/`, {
       members: [{ member_id: them.id, role: 15 }],
     });
@@ -177,7 +185,55 @@ test("Survey jobs: turned on, picked, submitted and released, with their refusal
     expect(await surveySh(baseURL, scenario.slug, key, "release", `${code}-3`)).toMatch(
       new RegExp(`^Released ${code}-3: back to Todo; .+ unassigned\\.$`)
     );
+
+    // The Survey KPI is an ordinary dashboard: widgets with measures, pointed at the survey project.
+    const board = await call(admin, "POST", boards, { name: `Survey KPI ${code}` });
+    expect(board.status).toBe(201);
+    boardId = (board.body as { dashboard: { id: string } }).dashboard.id;
+    await admin.goto(`/${scenario.slug}/teamos/dashboards/${boardId}/`);
+    await admin.getByRole("button", { name: "Add a widget" }).click();
+    const editor = admin.getByRole("dialog");
+    await editor.getByRole("textbox", { name: "Title" }).fill("Surveys completed");
+    await editor.getByRole("combobox", { name: "Measure" }).click();
+    await admin.getByRole("option", { name: "Completed", exact: true }).click();
+    await editor.getByRole("checkbox", { name: "Compare with the period before" }).click();
+    await editor.getByRole("combobox", { name: "Period" }).click();
+    await admin.getByRole("option", { name: "Last 7 days" }).click();
+    await editor.getByRole("checkbox", { name: `Surveys ${code} (${code})` }).click();
+    await editor.getByRole("button", { name: "Add the widget" }).click();
+    const widgets = admin.getByRole("list", { name: "Widgets" });
+    const completed = widgets.getByRole("listitem", { name: "Surveys completed" });
+    await expect(completed.getByLabel("Surveys completed: 1")).toBeVisible();
+    await expect(completed.getByText("▲ 1 more than the period before")).toBeVisible();
+    // A table by surveyor whose columns read in the company's words.
+    const table = await call(admin, "POST", `${boards}${boardId}/widgets/`, {
+      kind: "table",
+      title: "By surveyor",
+      config: {
+        projects: [projectId],
+        period: "7d",
+        rows: "assignee",
+        columns: "measures",
+        labels: { completed: "Surveys", total_time: "Time on survey" },
+      },
+    });
+    expect(table.status).toBe(201);
+    await admin.reload();
+    const bySurveyor = widgets.getByRole("listitem", { name: "By surveyor" });
+    await expect(bySurveyor.getByRole("columnheader")).toHaveText([
+      "Assignee",
+      "Surveys",
+      "Average time in progress",
+      "Time on survey",
+    ]);
+    const surveyorName = [them.first_name, them.last_name].filter(Boolean).join(" ");
+    await expect(bySurveyor.getByRole("row", { name: surveyorName }).getByRole("cell").first()).toHaveText("1");
+    await bySurveyor.getByRole("button", { name: "Edit By surveyor" }).click();
+    await expect(editor.getByRole("textbox", { name: "Completed" })).toHaveValue("Surveys");
+    await expect(editor.getByRole("textbox", { name: "Total time in progress" })).toHaveValue("Time on survey");
+    await editor.getByRole("button", { name: "Cancel" }).click();
   } finally {
+    if (boardId) await call(admin, "DELETE", `${boards}${boardId}/`);
     if (tokenId) await call(surveyor, "DELETE", `/api/users/api-tokens/${tokenId}/`);
     await call(admin, "PUT", `${surveys}/setup/`, { project_id: null });
     if (projectId) await call(admin, "POST", `${plane}/projects/${projectId}/archive/`);

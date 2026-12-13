@@ -23,8 +23,9 @@ import type {
   TTeamosWidgetFilters,
   TTeamosWidgetInput,
   TTeamosWidgetKind,
+  TTeamosMeasure,
 } from "@/teamos/types";
-import { BarView, CountView, LeaderboardView, LineView, ListView, TableView } from "./widget-views";
+import { BarView, CountView, LeaderboardView, LineView, ListView, MEASURE_WORDS, TableView } from "./widget-views";
 
 /** A widget's width, in twelfths of the dashboard, and its height, in rows, in words. */
 export const WIDTH_WORDS: Record<number, string> = {
@@ -50,6 +51,20 @@ const BLANK_FILTERS: TTeamosWidgetFilters = {
   overdue: false,
 };
 
+/** What the period counts, by the widget's measure (widgets.MEASURES) or its table's columns. */
+function periodNote(kind: TTeamosWidgetKind | undefined, config: TTeamosWidgetConfig): string {
+  if (kind?.kind === "line")
+    return String(config.series).endsWith("_time")
+      ? "The chart runs over this period: the time in progress in each day, week or month."
+      : "The chart runs over this period.";
+  if (kind?.kind === "table" && config.columns === "measures")
+    return "Work items completed in it, and time in progress during it.";
+  const measure = config.measure as TTeamosMeasure | undefined;
+  if (measure === "completed" || measure === "average_time") return "Work items completed in it.";
+  if (measure === "total_time") return "Time in progress during it.";
+  return "Work items created in it.";
+}
+
 /** A kind's options at their defaults. */
 const defaultsOf = (kind: TTeamosWidgetKind | undefined): Record<string, unknown> =>
   Object.fromEntries((kind?.options ?? []).map((option) => [option.key, option.default]));
@@ -60,6 +75,8 @@ const toggled = (list: string[], item: string, on: boolean) =>
 /** What a widget counts, in words: "Todo, In progress · High · Last 30 days · in CLM". */
 export function describeFilters(config: TTeamosWidgetFilters, choices: TTeamosDashboardChoices): string {
   const parts: string[] = [];
+  const measure = (config as TTeamosWidgetConfig).measure as TTeamosMeasure | undefined;
+  if (measure && measure !== "items") parts.push(MEASURE_WORDS[measure] ?? measure);
   if (config.state_groups.length) parts.push(config.state_groups.map((g) => GROUP_LABELS[g] ?? g).join(", "));
   if (config.priorities.length) parts.push(config.priorities.map((p) => PRIORITY_LABELS[p] ?? p).join(", "));
   if (config.period !== "all") parts.push(choices.periods.find((p) => p.id === config.period)?.label ?? config.period);
@@ -282,6 +299,13 @@ export function WidgetDialog({
   const setConfig = (change: Partial<TTeamosWidgetConfig>) =>
     setForm((f) => ({ ...f, config: { ...f.config, ...change } }));
   const kind = choices.kinds.find((k) => k.kind === form.kind);
+  const labels = (config.labels ?? {}) as Record<string, string>;
+  // The figures its settings show now: a table's columns by state, or its measures; a chart's lines.
+  const shownFigures = (kind?.figures ?? []).filter(
+    (f) =>
+      !f.when ||
+      String(config[f.when.key] ?? kind?.options.find((o) => o.key === f.when?.key)?.default) === String(f.when.value)
+  );
 
   return (
     <StructureDialog
@@ -353,6 +377,29 @@ export function WidgetDialog({
           />
         )
       )}
+      {shownFigures.length > 0 && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-body-sm-medium text-primary">Labels</legend>
+          <p className="text-body-xs-regular text-tertiary">
+            What its readers see for each figure, in your own words. Left empty, a figure keeps its usual name.
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {shownFigures.map((f) => (
+              <InputField
+                key={f.id}
+                size="md"
+                orientation="vertical"
+                name={`label-${f.id}`}
+                label={f.label}
+                placeholder={f.label}
+                maxLength={40}
+                value={labels[f.id] ?? ""}
+                onChange={(event) => setConfig({ labels: { ...labels, [f.id]: event.target.value } })}
+              />
+            ))}
+          </div>
+        </fieldset>
+      )}
       {kind?.filters !== false && (
         <>
           <fieldset className="flex flex-col gap-2">
@@ -405,10 +452,10 @@ export function WidgetDialog({
           </fieldset>
           <div className="flex flex-wrap gap-4">
             <SelectField<string>
-              label="Created"
+              label="Period"
               width="fit"
               size="md"
-              description={kind?.kind === "line" ? "The chart runs over this period." : undefined}
+              description={periodNote(kind, config)}
               value={config.period}
               onValueChange={(value) => setConfig({ period: value ?? "all" })}
               options={choices.periods.map((p) => ({ value: p.id, label: p.label }))}
