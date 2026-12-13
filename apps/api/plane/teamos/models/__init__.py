@@ -4,6 +4,7 @@
 """The TeamOS tables, all named teamos_* (teamos/docs/backend.md, "Tables")."""
 
 from .activity import Audit, Notification, NotificationPref, Setting
+from .dashboards import Dashboard, Widget
 from .fields import Field, FieldOption, FieldValue
 from .flow import EscalationStep, TaskSchedule, TaskTypeTransition
 from .org import Department, Level, ManagerSnapshot, Person, PersonHistory, Role
@@ -12,6 +13,7 @@ from .templates import WorkItemTemplate, WorkItemTemplateField
 
 __all__ = [
     "Audit",
+    "Dashboard",
     "Department",
     "EscalationStep",
     "Field",
@@ -33,6 +35,7 @@ __all__ = [
     "TaskType",
     "TaskTypeField",
     "TaskTypeTransition",
+    "Widget",
     "WorkItemTemplate",
     "WorkItemTemplateField",
 ]

@@ -13,6 +13,7 @@ Each file here records one decision about TeamOS: what we knew, what we chose, a
 | [0007](0007-workspaces-in-god-mode-only.md)                 | Create workspaces in God mode only, so many per installation    | Accepted |
 | [0008](0008-sign-up-by-invitation-sign-in-by-code.md)       | Sign up by invitation only, sign in by a unique code            | Accepted |
 | [0009](0009-only-the-instance-admin-edits-the-org-chart.md) | Only the instance admin edits the org chart                     | Accepted |
+| [0010](0010-dashboards-read-plane-live.md)                  | Dashboards are data, and their widgets read Plane's tables live | Accepted |
 
 ## Adding one
 
