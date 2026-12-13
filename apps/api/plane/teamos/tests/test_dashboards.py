@@ -128,7 +128,7 @@ class TestDashboards:
         make(company["head"], name="Alpha")
         listed = client_for(company["head"]).get(LIST).json()
         assert [d["name"] for d in listed["dashboards"]] == ["Alpha", "beta", "Zeta"]
-        assert [k["kind"] for k in listed["kinds"]] == ["count"]
+        assert [k["kind"] for k in listed["kinds"]][0] == "count"
         assert listed["widths"] == [3, 4, 6, 8, 12] and listed["heights"] == [1, 2, 3, 4]
         assert listed["sharing"] == [
             {"id": "private", "label": "Only me"},
@@ -215,7 +215,10 @@ class TestWidgets:
     @pytest.mark.parametrize(
         ("body", "message"),
         [
-            ({"kind": "pie"}, 'There is no widget kind "pie". The kinds are: count.'),
+            (
+                {"kind": "pie"},
+                'There is no widget kind "pie". The kinds are: count, bar, line, table, list, leaderboard.',
+            ),
             ({"title": ""}, "The widget's title: type it."),
             ({"width": 5}, "Width: choose 3, 4, 6, 8, 12."),
             ({"height": 9}, "Height: choose 1, 2, 3, 4."),
@@ -351,6 +354,253 @@ class TestWhatWidgetsCount:
 
     def test_the_period_counts_back_from_now(self, board):
         Issue.objects.filter(name="Closed").update(created_at=timezone.now() - datetime.timedelta(days=40))
-        made = make(board["head"])
-        widget = add(board["head"], made["id"], config={"period": "30d", "projects": [str(board["project"].id)]})["id"]
+        made = make(board["head"], project=str(board["project"].id))
+        widget = add(board["head"], made["id"], config={"period": "30d"})["id"]
         assert value(board["head"], made["id"], widget)["value"] == 2
+
+
+def figures(someone, kind, config=None, name="Figures", project=None):
+    """What a widget of this kind, with these settings, on a dashboard of this project, shows its maker."""
+    made = make(someone, name=name, project=str(project.id) if project else None)
+    widget = add(someone, made["id"], kind=kind, title=kind, config=config or {})
+    return value(someone, made["id"], widget["id"])
+
+
+def item_key(name):
+    issue = Issue.objects.select_related("project").get(name=name)
+    return f"{issue.project.identifier}-{issue.sequence_id}"
+
+
+@pytest.mark.django_db
+class TestKinds:
+    def test_each_kind_and_its_options(self, board):
+        kinds = client_for(board["head"]).get(LIST).json()["kinds"]
+        assert [k["kind"] for k in kinds] == ["count", "bar", "line", "table", "list", "leaderboard"]
+        bar = next(k for k in kinds if k["kind"] == "bar")
+        assert [o["key"] for o in bar["options"]] == ["by", "stack", "limit"]
+        assert bar["options"][0]["choices"][0] == {"id": "state_group", "label": "State"}
+        assert (bar["width"], bar["height"], bar["filters"]) == (6, 2, True)
+
+    def test_options_are_kept_with_their_defaults(self, board):
+        made = make(board["head"])
+        widget = add(board["head"], made["id"], kind="bar", title="By", config={"stack": True})
+        assert widget["config"]["by"] == "state_group" and widget["config"]["stack"] is True
+        assert widget["config"]["limit"] == 10 and widget["config"]["period"] == "all"
+        assert (widget["width"], widget["height"]) == (6, 2)
+
+    @pytest.mark.parametrize(
+        ("kind", "config", "message"),
+        [
+            ("bar", {"by": "label"}, "Count by: choose one of state_group, priority, assignee, project."),
+            ("bar", {"stack": "yes"}, "Split each bar by state: choose one of false, true."),
+            ("line", {"series": "burn"}, "Lines: choose one of flow, completed_by_project."),
+            ("table", {"rows": "label"}, "A row per: choose one of project, assignee."),
+            ("list", {"limit": 7}, "Work items at most: choose one of 5, 10, 20, 50."),
+            ("list", {"limit": True}, "Work items at most: choose one of 5, 10, 20, 50."),
+            ("list", {"sort": "name"}, "Order: choose one of due, priority, updated, created."),
+            ("leaderboard", {"order": "best"}, "Show: choose one of most, least."),
+        ],
+    )
+    def test_refused_options(self, board, kind, config, message):
+        made = make(board["head"])
+        answer = client_for(board["head"]).post(
+            widget_url(made["id"]), {"kind": kind, "title": "T", "config": config}, format="json"
+        )
+        assert answer.status_code == 400 and answer.json()["error"] == message
+
+
+@pytest.mark.django_db
+class TestBarChart:
+    def test_by_state_and_by_priority(self, board):
+        by_state = figures(board["head"], "bar", {"stack": True})
+        assert [(b["id"], b["label"], b["total"]) for b in by_state["bars"]] == [
+            ("backlog", "Backlog", 0),
+            ("unstarted", "Todo", 3),
+            ("started", "In progress", 0),
+            ("completed", "Done", 1),
+            ("cancelled", "Cancelled", 0),
+        ]
+        assert by_state["total"] == 4 and by_state["stack"] is False and by_state["groups"] == []
+        by_priority = figures(board["head"], "bar", {"by": "priority"}, name="P")
+        assert {b["id"]: b["total"] for b in by_priority["bars"]} == {
+            "urgent": 0,
+            "high": 1,
+            "medium": 0,
+            "low": 0,
+            "none": 3,
+        }
+
+    def test_by_assignee_split_by_state(self, board):
+        answer = figures(board["head"], "bar", {"by": "assignee", "stack": True})
+        assert [(b["label"], b["total"]) for b in answer["bars"]] == [("Handler", 1), ("Unassigned", 3)]
+        assert answer["bars"][1]["counts"] == {
+            "backlog": 0,
+            "unstarted": 2,
+            "started": 0,
+            "completed": 1,
+            "cancelled": 0,
+        }
+        assert [g["label"] for g in answer["groups"]] == ["Backlog", "Todo", "In progress", "Done", "Cancelled"]
+        assert answer["notes"] == [widgets.TWICE]
+
+    def test_by_project_most_first(self, board):
+        answer = figures(board["head"], "bar", {"by": "project", "limit": 5})
+        assert [(b["label"], b["total"]) for b in answer["bars"]] == [("Claims", 3), ("Survey", 1)]
+        assert answer["more"] == 0 and "counts" not in answer["bars"][0]
+
+
+@pytest.mark.django_db
+class TestLineChart:
+    def test_created_and_completed_per_day(self, board):
+        answer = figures(board["head"], "line", {"period": "30d"})
+        assert answer["unit"] == "day" and len(answer["points"]) == 31
+        created, completed = answer["series"]
+        assert (created["label"], sum(created["values"]), created["values"][-1]) == ("Created", 4, 4)
+        assert (completed["label"], sum(completed["values"])) == ("Completed", 1)
+
+    def test_at_least_a_week_and_months_for_a_long_time(self, board):
+        assert len(figures(board["head"], "line", {"period": "7d"})["points"]) == 8
+        long_ago = timezone.now() - datetime.timedelta(days=400)
+        Issue.objects.filter(name="Survey").update(created_at=long_ago)
+        answer = figures(board["head"], "line", {"period": "all"}, name="All")
+        assert answer["unit"] == "month"
+        assert answer["points"][0] == long_ago.date().replace(day=1).isoformat()
+        assert sum(answer["series"][0]["values"]) == 4
+
+    def test_completed_one_line_per_project(self, board, monkeypatch):
+        answer = figures(board["head"], "line", {"series": "completed_by_project"})
+        assert [(s["label"], sum(s["values"])) for s in answer["series"]] == [("Claims", 1), ("Survey", 0)]
+        monkeypatch.setattr(widgets, "MAX_LINES", 1)
+        folded = figures(board["head"], "line", {"series": "completed_by_project"}, name="Folded")
+        assert [(s["id"], s["label"], sum(s["values"])) for s in folded["series"]] == [("other", "Other projects", 1)]
+        assert folded["more"] == 2
+
+
+@pytest.mark.django_db
+class TestTable:
+    def test_a_row_per_project_with_a_total(self, board):
+        empty = Project.objects.create(name="Empty", identifier="EMP", workspace=board["ws"], created_by=board["admin"])
+        ProjectMember.objects.create(project=empty, workspace=board["ws"], member=board["head"], role=20)
+        answer = figures(board["head"], "table")
+        rows = [
+            (r["label"], r["identifier"], r["total"], r["pending"], r["completed"], r["overdue"])
+            for r in answer["rows"]
+        ]
+        assert rows == [("Claims", "CLM", 3, 2, 1, 1), ("Survey", "SRV", 1, 1, 0, 0), ("Empty", "EMP", 0, 0, 0, 0)]
+        assert answer["totals"] == {
+            "total": 4,
+            "pending": 3,
+            "started": 0,
+            "completed": 1,
+            "cancelled": 0,
+            "overdue": 1,
+        }
+        assert [c["label"] for c in answer["columns"]] == [
+            "Total",
+            "Pending",
+            "In progress",
+            "Completed",
+            "Cancelled",
+            "Overdue",
+        ]
+        alone = figures(board["handler"], "table", name="Handler's")
+        assert [r["label"] for r in alone["rows"]] == ["Claims"] and alone["totals"] is None
+
+    def test_a_row_per_assignee_and_the_unassigned(self, board):
+        answer = figures(board["head"], "table", {"rows": "assignee"})
+        rows = [(r["label"], r["total"], r["pending"], r["completed"], r["overdue"]) for r in answer["rows"]]
+        assert rows == [("Handler", 1, 1, 0, 1), ("Unassigned", 3, 2, 1, 0)]
+        assert answer["totals"]["total"] == 4 and answer["notes"] == [widgets.TWICE]
+
+
+@pytest.mark.django_db
+class TestWorkItemList:
+    def test_the_work_items_soonest_due_first(self, board):
+        answer = figures(board["head"], "list")
+        assert answer["total"] == 4 and len(answer["items"]) == 4
+        first = answer["items"][0]
+        assert (first["key"], first["name"], first["priority"], first["overdue"]) == (
+            item_key("Late"),
+            "Late",
+            "high",
+            True,
+        )
+        assert first["assignees"] == ["Handler"] and first["state"] == {"name": "Todo", "group": "unstarted"}
+        assert first["target_date"] == "2020-01-01" and first["project"]["identifier"] == "CLM"
+        assert all(row["overdue"] is False for row in answer["items"][1:])
+
+    def test_at_most_and_only_what_the_viewer_sees(self, board):
+        answer = figures(board["head"], "list", {"limit": 5, "sort": "priority", "state_groups": ["unstarted"]})
+        assert answer["total"] == 3 and answer["items"][0]["name"] == "Late"
+        guest = figures(board["hr"], "list", name="Guest")
+        assert [row["name"] for row in guest["items"]] == ["Guest's"]
+
+
+@pytest.mark.django_db
+class TestLeaderboard:
+    def test_most_and_fewest_among_the_members(self, board):
+        most = figures(board["head"], "leaderboard")
+        # Harper is a guest of Claims, so not on it; Lena has nothing assigned and still counts, with 0.
+        assert [(p["name"], p["value"]) for p in most["people"]] == [("Handler", 1), ("Head", 0)]
+        assert most["population"] == 2 and most["order"] == "most"
+        least = figures(board["head"], "leaderboard", {"order": "least", "limit": 5}, name="Least")
+        assert [(p["name"], p["value"]) for p in least["people"]] == [("Head", 0), ("Handler", 1)]
+
+    def test_the_members_of_its_projects_only(self, board):
+        answer = figures(board["head"], "leaderboard", project=board["survey"])
+        assert [(p["name"], p["value"]) for p in answer["people"]] == [("Head", 0)] and answer["population"] == 1
+
+
+@pytest.mark.django_db
+class TestTemplatesAndCopies:
+    def test_started_from_the_work_overview(self, board):
+        listed = client_for(board["head"]).get(LIST).json()["templates"]
+        assert [(t["id"], t["name"], t["widget_count"]) for t in listed] == [("overview", "Work overview", 11)]
+        made = make(board["head"], name="Overview", template="overview")
+        assert [(w["kind"], w["title"]) for w in made["widgets"]][:5] == [
+            ("count", "Pending work items"),
+            ("count", "In progress work items"),
+            ("count", "Completed work items"),
+            ("count", "Overdue work items"),
+            ("bar", "Work items by state"),
+        ]
+        assert [w["position"] for w in made["widgets"]] == list(range(11))
+        assert made["widgets"][4]["config"]["limit"] == 10  # its settings checked, as a widget added by hand
+        shown = {w["title"]: value(board["head"], made["id"], w["id"]) for w in made["widgets"]}
+        assert shown["Pending work items"]["value"] == 3 and shown["Overdue work items"]["value"] == 1
+        assert shown["By project"]["totals"]["total"] == 4
+        assert [row["name"] for row in shown["Overdue, the longest overdue first"]["items"]] == ["Late"]
+
+    def test_a_copy_is_its_own(self, board):
+        shared = make(board["head"], name="Team", sharing="workspace")
+        add(board["head"], shared["id"], title="Open", config={"state_groups": ["unstarted"]})
+        add(board["head"], shared["id"], kind="list", title="Late ones", config={"overdue": True})
+        copy = make(board["handler"], name="Mine", copy_of=shared["id"])
+        assert copy["mine"] and copy["sharing"] == "private"
+        assert [(w["kind"], w["title"], w["config"]) for w in copy["widgets"]] == [
+            (w.kind, w.title, w.config) for w in Widget.objects.filter(dashboard_id=shared["id"]).order_by("position")
+        ]
+        client_for(board["handler"]).delete(widget_url(copy["id"], copy["widgets"][0]["id"]))
+        assert Widget.objects.filter(dashboard_id=shared["id"]).count() == 2
+
+    @pytest.mark.parametrize(
+        ("body", "status", "message"),
+        [
+            ({"template": "kpi"}, 400, 'There is no template "kpi". The templates are: overview.'),
+            (
+                {"template": "overview", "copy_of": "x"},
+                400,
+                "Start from a template or from a copy of a dashboard, not both.",
+            ),
+            ({"copy_of": "x"}, 400, "Copy of: the id of a dashboard you see."),
+        ],
+    )
+    def test_refused(self, board, body, status, message):
+        answer = client_for(board["head"]).post(LIST, {"name": "New", **body}, format="json")
+        assert answer.status_code == status and answer.json()["error"] == message
+        assert not Dashboard.objects.filter(name="New").exists()
+
+    def test_no_copy_of_someone_elses_private_dashboard(self, board):
+        private = make(board["head"], name="Private")
+        answer = client_for(board["handler"]).post(LIST, {"name": "Mine", "copy_of": private["id"]}, format="json")
+        assert answer.status_code == 404 and answer.json()["error"] == dashboards.NOT_FOUND
