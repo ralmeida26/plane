@@ -108,6 +108,14 @@ def check_create(request, project, api=False):
     if template_id and template is None:
         named = WorkItemTemplate.objects.filter(id=template_id).values_list("name", flat=True).first()
         return refusal(GONE.format(name=named or "you chose", project=project.name)), None
+    return check_fields(access, project, template, values, create_rules.effective_assignees(project, request.data, api))
+
+
+def check_fields(access, project, template, values, assignees, fill=create_rules.fill_in_the_form):
+    """(None, Fields), or (a Response with the reason, None): the values for the template's fields, its
+    required fields and its assignee rule, for a new work item of the project that will have these assignees.
+    check_create() and an inbound webhook's delivery (intake_hooks.py) both end here; fill says where a missing
+    required field is given (create_rules.template_refusal)."""
     if template is None:
         if values:
             return refusal(f"The {project.name} project has no template here, so the work item has no fields."), None
@@ -131,8 +139,7 @@ def check_create(request, project, api=False):
     if problems:
         return refusal("Work item not created: " + " ".join(problems)), None
     missing = [field.label for (field, required), (_, columns) in zip(uses, rows) if required and not columns]
-    assignees = create_rules.effective_assignees(project, request.data, api)
-    if refusal_ := create_rules.template_refusal(access, project, template, missing, assignees):
+    if refusal_ := create_rules.template_refusal(access, project, template, missing, assignees, fill):
         return refusal_, None
     return None, Fields(template, rows)
 

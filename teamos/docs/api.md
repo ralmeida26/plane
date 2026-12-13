@@ -2,7 +2,7 @@
 
 Another system (a form on a website, a monitoring tool, a partner's software, a script) creates work items in TeamOS through **Plane's own public API**, `/api/v1/`, with an API key. Nothing of ours needs to be called: TeamOS checks the request inside Plane's create view, as it checks the web app's ([backend.md](backend.md#create-rules)), and keeps the values of the company's fields ([backend.md](backend.md#a-work-items-fields)). It works for any project of any workspace, and for any sender that has a key.
 
-test-plane had no such way in: work items came from its own pages, through its proxy. A sender that posts its own JSON, not Plane's, gets inbound webhooks in a later change ([Not here](#not-here)); this page is for senders that shape their request as Plane's API takes it.
+test-plane had no such way in: work items came from its own pages, through its proxy. A sender that posts its own JSON, not Plane's, uses an inbound webhook of the project instead ([backend.md](backend.md#inbound-webhooks)); this page is for senders that shape their request as Plane's API takes it.
 
 The scenario `teamos/e2e/scenarios/public-api.spec.ts` sends the requests below, as a sender would, and checks each answer quoted here.
 
@@ -71,7 +71,7 @@ Plane's refusals say why in `detail`; ours in `error`, with `error_code`. Nothin
 
 ## Not here
 
-- **Senders that post their own JSON** (a monitoring tool's alert, a form service's submission), which cannot be shaped as Plane's API takes it: inbound webhooks, a hook per project with its own URL and secret, mapping the sender's JSON to a work item and the company's fields, come in a later TeamOS change.
+- **Senders that post their own JSON** (a monitoring tool's alert, a form service's submission), which cannot be shaped as Plane's API takes it: an inbound webhook of the project, with its own address and secret, maps the sender's JSON to a work item and the company's fields ([backend.md](backend.md#inbound-webhooks)).
 - **Changing a work item's fields after it is made**, through the API: our fields endpoint takes a signed-in session only, so a sender sets them when it creates.
 - **Plane's own `PUT`** for creating or updating by external id is not served: Plane's routes take `GET` and `POST` on the list address, and `GET`, `PATCH` and `DELETE` on a work item's.
 - Plane's Intake, and its bulk and duplicate operations, are not checked by TeamOS ([backend.md](backend.md#create-rules)).

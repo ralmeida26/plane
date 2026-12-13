@@ -13,6 +13,7 @@ from .tickets import BulkReassign, FilterDetail, FilterList, SearchEndpoint
 from .task_board import TaskComments, TaskDetail, TaskList, TaskMeta, TaskRelease, TaskRestore, TaskTake
 from .admin import AdminSetup
 from .dashboards import DashboardDetail, DashboardList, WidgetData, WidgetDetail, WidgetList
+from .intake_hooks import HookDelivery, HookDetail, HookList, HookSecret
 from .notify import NotificationPrefs, Notifications, NotificationsRead
 from .task_rules import RunRules
 from . import task_notices  # noqa: F401  (its jobs join "Run the rules now" in this process too)
@@ -96,6 +97,19 @@ urlpatterns = [
         TemplateDetail.as_view(),
         name="teamos-template",
     ),
+    # Inbound webhooks (intake_hooks.py): a project's hooks, and the address another system delivers to
+    path("workspaces/<str:slug>/projects/<uuid:project_id>/hooks/", HookList.as_view(), name="teamos-hooks"),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/hooks/<uuid:hook_id>/",
+        HookDetail.as_view(),
+        name="teamos-hook",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/hooks/<uuid:hook_id>/secret/",
+        HookSecret.as_view(),
+        name="teamos-hook-secret",
+    ),
+    path("hooks/<uuid:hook_id>/", HookDelivery.as_view(), name="teamos-hook-delivery"),
     # A work item's template fields (work_items.py)
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/work-items/<uuid:issue_id>/fields/",
