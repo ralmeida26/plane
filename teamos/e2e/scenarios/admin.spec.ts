@@ -141,6 +141,26 @@ test("The Admin page keeps the task types, intake templates and settings, with t
     );
     await expect(page.getByText("Not saved yet")).toHaveCount(0);
 
+    // Retention: how long notifications, deliveries and the audit trail are kept. Only an admin of the workspace
+    // changes the audit trail's.
+    const retention = page.getByRole("group", { name: "Retention" });
+    await expect(retention.getByRole("spinbutton", { name: "Days a notification is kept" })).toHaveValue("90");
+    await expect(retention.getByRole("spinbutton", { name: "Days a hook's delivery is kept" })).toHaveValue("30");
+    const audit = retention.getByRole("spinbutton", { name: "Days the audit trail keeps a change" });
+    await expect(audit).toHaveValue("0");
+    if (editor.plane_role === "admin") await expect(audit).toBeEnabled();
+    else {
+      await expect(audit).toBeDisabled();
+      await expect(
+        retention.getByText("Only an admin of the workspace changes how long the audit trail keeps a change", {
+          exact: false,
+        })
+      ).toBeVisible();
+      const refused = await call(page, "PATCH", `${base}/settings/`, { audit_days: 30 });
+      expect(refused.status).toBe(403);
+      expect(refused.body.code).toBe("admin_only");
+    }
+
     // The audit log has all of it.
     await page.getByRole("tab", { name: "Audit log" }).click();
     const log = page.getByRole("region", { name: "Audit log" });

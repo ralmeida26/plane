@@ -21,6 +21,11 @@ const GROUPS: [string, string, string[]][] = [
     "How many open tasks one person carries, and what the scheduled rules do with late and closed tasks.",
     ["open_task_limit", "escalation_days", "archive_days"],
   ],
+  [
+    "Retention",
+    "How long TeamOS keeps what grows every day; older rows are removed once a day. Plane's own logs keep their own times.",
+    ["notification_days", "delivery_days", "audit_days"],
+  ],
 ];
 
 const shown = (value: string | number) => (typeof value === "string" ? `"${value}"` : String(value));
@@ -129,13 +134,17 @@ export function AdminSettings({ workspaceSlug }: { workspaceSlug: string }) {
                         name={setting.key}
                         type={setting.kind === "int" ? "number" : "text"}
                         label={setting.label}
-                        description={`${setting.help} Default: ${shown(setting.default)}.`}
+                        description={
+                          data.can_edit && !setting.editable && setting.admin_only
+                            ? `${setting.help} Default: ${shown(setting.default)}. ${setting.admin_only}`
+                            : `${setting.help} Default: ${shown(setting.default)}.`
+                        }
                         value={value}
-                        disabled={!data.can_edit}
+                        disabled={!setting.editable}
                         onChange={(event) => setTyped((now) => ({ ...now, [setting.key]: event.target.value }))}
                       />
                     </div>
-                    {data.can_edit && !isDefault && (
+                    {setting.editable && !isDefault && (
                       <Button
                         variant="ghost"
                         size="sm"

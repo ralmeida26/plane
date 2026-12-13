@@ -11,7 +11,7 @@ from celery import shared_task
 
 # invitations, logins, people, task_rules and task_notices register their jobs, and task_rules and
 # task_notices their reactions.
-from . import hooks, invitations, jobs, logins, people, task_notices, task_rules  # noqa: F401
+from . import hooks, invitations, jobs, logins, people, retention, task_notices, task_rules  # noqa: F401
 
 log = logging.getLogger("plane.teamos")
 

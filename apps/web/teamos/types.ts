@@ -889,6 +889,10 @@ export type TTeamosWorkspaceSetting = {
   help: string;
   min: number;
   max: number;
+  /** Whether the reader may change it: one that only an admin changes is not, for anyone else. */
+  editable: boolean;
+  /** Set when only an admin of the workspace changes it: why. */
+  admin_only: string | null;
 };
 
 /** GET …/settings/. */

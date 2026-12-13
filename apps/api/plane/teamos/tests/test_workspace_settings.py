@@ -24,7 +24,15 @@ class TestReading:
         answer = client_for(company["handler"]).get(URL)
         assert answer.status_code == 200
         body = answer.json()
-        assert values(body) == {"level_term": "Level", "open_task_limit": 10, "escalation_days": 2, "archive_days": 30}
+        assert values(body) == {
+            "level_term": "Level",
+            "open_task_limit": 10,
+            "escalation_days": 2,
+            "archive_days": 30,
+            "notification_days": 90,
+            "delivery_days": 30,
+            "audit_days": 0,
+        }
         assert body["can_edit"] is False
         assert body["terms"] == {"level": "Level", "levels": "Levels"}
         first = body["settings"][0]
@@ -37,6 +45,8 @@ class TestReading:
             "help": "Level, Band, Grade, or the company's own word. The Org structure page uses it in its labels.",
             "min": 1,
             "max": 30,
+            "editable": False,
+            "admin_only": None,
         }
 
     def test_a_stored_value_that_no_longer_passes_has_its_default(self, company):
@@ -76,6 +86,23 @@ class TestChanging:
         assert answer.status_code == 200
         assert values(answer.json())["escalation_days"] == 0
 
+    def test_only_an_admin_changes_how_long_the_audit_trail_keeps_a_change(self, company):
+        reason = workspace_settings.SETTINGS["audit_days"].admin_only
+        hr = client_for(company["hr"])
+        editable = {row["key"]: row["editable"] for row in hr.get(URL).json()["settings"]}
+        assert editable["audit_days"] is False and editable["notification_days"] is True
+        answer = hr.patch(URL, {"audit_days": 30, "notification_days": 60}, format="json")
+        assert answer.status_code == 403
+        assert answer.json() == {"error": reason, "code": "admin_only"}
+        assert not Setting.objects.exists()
+        # Sent unchanged, it is not a change, and the rest is saved.
+        assert hr.patch(URL, {"audit_days": 0, "notification_days": 60}, format="json").json()["changed"] == [
+            "notification_days"
+        ]
+        admin = client_for(company["admin"])
+        assert {row["key"]: row["editable"] for row in admin.get(URL).json()["settings"]}["audit_days"] is True
+        assert admin.patch(URL, {"audit_days": 365}, format="json").json()["changed"] == ["audit_days"]
+
     def test_nothing_changed_writes_nothing(self, company):
         answer = client_for(company["hr"]).patch(URL, {"open_task_limit": 10}, format="json")
         assert answer.json()["changed"] == []
@@ -100,7 +127,7 @@ class TestChanging:
             (
                 {"colour": "red"},
                 'There is no setting "colour". The settings are: level_term, open_task_limit, escalation_days, '
-                "archive_days.",
+                "archive_days, notification_days, delivery_days, audit_days.",
             ),
         ],
     )

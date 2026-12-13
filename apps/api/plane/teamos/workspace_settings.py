@@ -29,6 +29,8 @@ class Definition:
     high: int  # for "text": the longest length
     label: str
     help: str
+    # Set: only an admin of the workspace changes it, and this is why (the refusal, for anyone else).
+    admin_only: str | None = None
 
 
 SETTINGS = {
@@ -65,6 +67,34 @@ SETTINGS = {
         3650,
         "Days after Done before a ticket is archived",
         "Done and Cancelled tickets are archived this many days after they closed. 0 = never.",
+    ),
+    # How long TeamOS keeps what grows every day (retention.py).
+    "notification_days": Definition(
+        90,
+        "int",
+        0,
+        3650,
+        "Days a notification is kept",
+        "Notifications, read or not, are removed this many days after they were sent; an overdue notice stays "
+        "while its task is open. 0 = kept for ever.",
+    ),
+    "delivery_days": Definition(
+        30,
+        "int",
+        0,
+        3650,
+        "Days a hook's delivery is kept",
+        "Each intake hook's delivery log, with what was sent, keeps this many days. 0 = kept for ever.",
+    ),
+    "audit_days": Definition(
+        0,
+        "int",
+        0,
+        3650,
+        "Days the audit trail keeps a change",
+        "Changes older than this are removed from the audit trail, and one row says so. 0 = kept for ever.",
+        admin_only="Only an admin of the workspace changes how long the audit trail keeps a change: it removes the "
+        "company's record of who changed what.",
     ),
 }
 
@@ -132,8 +162,10 @@ def terms(workspace, values=None):
 
 
 def listing(access, values=None):
-    """What GET answers: every setting with its value, default, label, help and limits."""
+    """What GET answers: every setting with its value, default, label, help and limits, and whether the reader may
+    change it."""
     values = values or values_of(access.workspace)
+    can_edit = access.can("can_edit_chart")
     return {
         "settings": [
             {
@@ -145,10 +177,12 @@ def listing(access, values=None):
                 "help": setting.help,
                 "min": setting.low,
                 "max": setting.high,
+                "editable": can_edit and (setting.admin_only is None or access.is_admin),
+                "admin_only": setting.admin_only,
             }
             for key, setting in SETTINGS.items()
         ],
-        "can_edit": access.can("can_edit_chart"),
+        "can_edit": can_edit,
         "terms": terms(access.workspace, values),
     }
 
@@ -171,6 +205,9 @@ def change(access, body):
             cursor.execute("SELECT pg_advisory_xact_lock(%s, hashtext(%s))", [CHANGE_LOCK, str(workspace.id)])
         before = values_of(workspace)
         changed = {key: value for key, value in wanted.items() if value != before[key]}
+        for key in changed:
+            if SETTINGS[key].admin_only and not access.is_admin:
+                raise TeamosError(SETTINGS[key].admin_only, code="admin_only", status=403)
         for key, value in changed.items():
             Setting.objects.update_or_create(workspace=workspace, key=key, defaults={"value": value})
         if changed:
