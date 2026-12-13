@@ -124,14 +124,19 @@ def assignee_problem(access, project, template, assignees):
     return f"be assigned to {who} only, and {and_list(names, quote=False)} {verb} not hold {holds}"
 
 
-def template_refusal(access, project, template, missing, assignees):
-    """None, or 400 with what the template requires that the new work item does not have."""
+def fill_in_the_form(missing):
+    return f"Fill {'it' if len(missing) == 1 else 'them'} in the create form."
+
+
+def template_refusal(access, project, template, missing, assignees, fill=fill_in_the_form):
+    """None, or 400 with what the template requires that the new work item does not have. fill says, for the
+    missing fields, where to give them: the create form, unless the caller knows better (an inbound webhook)."""
     problem = assignee_problem(access, project, template, assignees) if access else None
     if not missing and not problem:
         return None
     text = f'Work item not created: the {project.name} template "{template.name}"'
     if missing:
-        text += f" requires {and_list(missing)}. Fill {'it' if len(missing) == 1 else 'them'} in the create form."
+        text += f" requires {and_list(missing)}. {fill(missing)}"
     if problem:
         text += (" It must also " if missing else " says a new work item must ") + problem + "."
     return Response(

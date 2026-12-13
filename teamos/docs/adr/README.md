@@ -2,19 +2,20 @@
 
 Each file here records one decision about TeamOS: what we knew, what we chose, and what follows from it. Read them to learn why the repository is the way it is, before changing something that looks odd.
 
-| No.                                                         | Decision                                                         | Status   |
-| ----------------------------------------------------------- | ---------------------------------------------------------------- | -------- |
-| [0001](0001-build-inside-our-own-copy-of-plane.md)          | Build TeamOS inside our own copy of Plane                        | Accepted |
-| [0002](0002-one-private-repository.md)                      | Keep our copy of Plane in one private repository                 | Accepted |
-| [0003](0003-backend-inside-plane.md)                        | Build the backend as a Django app inside Plane's                 | Accepted |
-| [0004](0004-own-tables-in-plane-database.md)                | Keep the company data in tables of our own in Plane's database   | Accepted |
-| [0005](0005-merge-plane-releases-before-go-live.md)         | Merge Plane's releases after the last phase, before go-live      | Accepted |
-| [0006](0006-shared-with-other-companies.md)                 | Share TeamOS with other companies, each on its own installation  | Accepted |
-| [0007](0007-workspaces-in-god-mode-only.md)                 | Create workspaces in God mode only, so many per installation     | Accepted |
-| [0008](0008-sign-up-by-invitation-sign-in-by-code.md)       | Sign up by invitation only, sign in by a unique code             | Accepted |
-| [0009](0009-only-the-instance-admin-edits-the-org-chart.md) | Only the instance admin edits the org chart                      | Accepted |
-| [0010](0010-dashboards-read-plane-live.md)                  | Dashboards are data, and their widgets read Plane's tables live  | Accepted |
-| [0011](0011-kpis-are-dashboards-of-measures.md)             | A KPI is a dashboard of general measures, not widgets of its own | Accepted |
+| No.                                                         | Decision                                                            | Status   |
+| ----------------------------------------------------------- | ------------------------------------------------------------------- | -------- |
+| [0001](0001-build-inside-our-own-copy-of-plane.md)          | Build TeamOS inside our own copy of Plane                           | Accepted |
+| [0002](0002-one-private-repository.md)                      | Keep our copy of Plane in one private repository                    | Accepted |
+| [0003](0003-backend-inside-plane.md)                        | Build the backend as a Django app inside Plane's                    | Accepted |
+| [0004](0004-own-tables-in-plane-database.md)                | Keep the company data in tables of our own in Plane's database      | Accepted |
+| [0005](0005-merge-plane-releases-before-go-live.md)         | Merge Plane's releases after the last phase, before go-live         | Accepted |
+| [0006](0006-shared-with-other-companies.md)                 | Share TeamOS with other companies, each on its own installation     | Accepted |
+| [0007](0007-workspaces-in-god-mode-only.md)                 | Create workspaces in God mode only, so many per installation        | Accepted |
+| [0008](0008-sign-up-by-invitation-sign-in-by-code.md)       | Sign up by invitation only, sign in by a unique code                | Accepted |
+| [0009](0009-only-the-instance-admin-edits-the-org-chart.md) | Only the instance admin edits the org chart                         | Accepted |
+| [0010](0010-dashboards-read-plane-live.md)                  | Dashboards are data, and their widgets read Plane's tables live     | Accepted |
+| [0011](0011-kpis-are-dashboards-of-measures.md)             | A KPI is a dashboard of general measures, not widgets of its own    | Accepted |
+| [0012](0012-inbound-webhooks.md)                            | Inbound webhooks take the sender's own JSON, with a secret per hook | Accepted |
 
 ## Adding one
 
