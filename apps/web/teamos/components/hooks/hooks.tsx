@@ -37,6 +37,7 @@ import type {
   TTeamosDeliveryResult,
   TTeamosHook,
   TTeamosHookInput,
+  TTeamosHookMode,
   TTeamosHookTarget,
   TTeamosHooks,
   TTeamosHookWithSecret,
@@ -59,12 +60,19 @@ export const TARGET_HELP: Record<TTeamosHookTarget, { example: string; hint?: st
   name: { example: "{alert.title}", hint: "Cut to 255 characters." },
   description: { example: "{alert.message}", hint: "Plain text: a paragraph per blank line." },
   priority: { example: "{alert.severity}", hint: "Urgent, high, medium, low or none, in any case." },
-  start_date: { example: "{alert.starts}", hint: "YYYY-MM-DD, or a time whose day is taken." },
-  target_date: { example: "{alert.due}", hint: "YYYY-MM-DD, or a time whose day is taken." },
+  start_date: {
+    example: "{alert.starts}",
+    hint: "YYYY-MM-DD, or a date and time whose day in the workspace's time zone is taken. {$now}: when it came.",
+  },
+  target_date: {
+    example: "{alert.due}",
+    hint: "YYYY-MM-DD, or a date and time whose day in the workspace's time zone is taken. {$now}: when it came.",
+  },
   assignees: {
     example: "{alert.owner}",
     hint: "Addresses of people who can be assigned in the project: one, a list, or several with commas.",
   },
+  state: { example: "{alert.status}", hint: "The name of one of the project's states, in any case, such as Done." },
   external_id: {
     example: "{alert.id}",
     hint: "The sender's own id: a delivery with an id the hook made a work item for updates that work item.",
@@ -75,12 +83,14 @@ export const RESULT_LABELS: Record<TTeamosDeliveryResult, string> = {
   created: "Created",
   updated: "Updated",
   refused: "Refused",
+  ignored: "Ignored",
 };
 
 export const RESULT_BADGES: Record<TTeamosDeliveryResult, "success" | "info" | "danger"> = {
   created: "success",
   updated: "info",
   refused: "danger",
+  ignored: "info",
 };
 
 export const when = (at: string) => `${renderFormattedDate(at)} ${renderFormattedTime(at)}`;
@@ -117,9 +127,28 @@ type TForm = {
   mapping: Partial<Record<TTeamosHookTarget, string>>;
   fields: Record<string, string>;
   paused: boolean;
+  mode: TTeamosHookMode;
+  matchKey: string;
 };
 
-const BLANK: TForm = { name: "", about: "", templateId: DEFAULT, mapping: {}, fields: {}, paused: false };
+const BLANK: TForm = {
+  name: "",
+  about: "",
+  templateId: DEFAULT,
+  mapping: {},
+  fields: {},
+  paused: false,
+  mode: "upsert",
+  matchKey: "",
+};
+
+/** What each mode does, in a sentence. */
+export const MODE_HELP: Record<TTeamosHookMode, string> = {
+  upsert: "Makes a work item, or updates the one made before for the same external id.",
+  create: "Only makes work items: a record whose external id has one already is refused (a clock-in).",
+  update:
+    "Only updates the work item made before for the external id, by this hook or one with the same match key; a record with none is refused (a clock-out).",
+};
 
 function formOf(hook: TTeamosHook): TForm {
   const { fields, ...parts } = hook.mapping;
@@ -130,6 +159,8 @@ function formOf(hook: TTeamosHook): TForm {
     mapping: parts,
     fields: fields ?? {},
     paused: hook.paused,
+    mode: hook.mode,
+    matchKey: hook.match_key ?? "",
   };
 }
 
@@ -145,6 +176,8 @@ function inputOf(form: TForm, data: TTeamosHooks, isNew: boolean): TTeamosHookIn
     about: form.about.trim() || null,
     template_id: form.templateId === DEFAULT ? null : form.templateId,
     mapping: { ...filled(Object.entries(form.mapping)), ...(Object.keys(fields).length ? { fields } : {}) },
+    mode: form.mode,
+    match_key: form.matchKey.trim() || null,
   };
   if (!isNew) input.paused = form.paused;
   return input;
@@ -208,12 +241,30 @@ export function HookDialog({
           ...data.templates.map((t) => ({ value: t.id, label: t.is_default ? `${t.name} (default)` : t.name })),
         ]}
       />
+      <SelectField<string>
+        label="What a record does"
+        size="md"
+        hint={MODE_HELP[form.mode]}
+        value={form.mode}
+        onValueChange={(value) => set({ mode: (value as TTeamosHookMode) ?? "upsert" })}
+        options={data.modes.map((mode) => ({ value: mode.key, label: mode.label }))}
+      />
+      <InputField
+        size="md"
+        orientation="vertical"
+        name="match_key"
+        label="Match key"
+        placeholder="timeclock"
+        hint="Optional. Hooks of the project with the same match key find each other's work items by external id, so one hook makes a work item and another finishes it."
+        value={form.matchKey}
+        onChange={(event) => set({ matchKey: event.target.value })}
+      />
       <fieldset className="flex flex-col gap-3">
         <legend className="text-body-sm-medium text-primary">Where each part is in the sender's JSON</legend>
         <p className="text-body-xs-regular text-tertiary">
           Name a field of the sender's JSON in braces, by its path: {"{alert.title}"}, or {"{alert.tags.0}"} for the
           first of a list. Text around it is kept: "Disk full on {"{alert.host}"}". A part left empty, or empty in a
-          delivery, keeps the template's.
+          delivery, keeps the template's. {"{$now}"} is when the record came.
         </p>
         {data.targets.map((target) => (
           <InputField
@@ -253,7 +304,12 @@ export function HookDialog({
             onChange={(event) => set({ fields: { ...form.fields, [field.key]: event.target.value } })}
           />
         ))}
-        {template && !form.mapping.name?.trim() && (
+        {form.mode === "update" && !form.mapping.external_id?.trim() && (
+          <p className="text-body-xs-regular text-tertiary">
+            Map the external id: a hook that only updates finds its work item by it.
+          </p>
+        )}
+        {template && form.mode !== "update" && !form.mapping.name?.trim() && (
           <p className="text-body-xs-regular text-tertiary">
             {template.title
               ? `With no name mapped, the template's title names the work item: ${template.title}`
@@ -461,8 +517,9 @@ export function TeamosProjectHooks({ workspaceSlug, projectId }: { workspaceSlug
           <p className="text-body-sm-regular text-secondary">
             Inbound webhooks of the {data.project.name} project ({data.project.identifier}): another system posts its
             own JSON to a hook's address, with the hook's secret, and a work item is made from it, or updated when the
-            same id comes again. The System user makes it, with the template's rules. Each hook's page has its delivery
-            log.
+            same id comes again. A hook can also pull its records from a source itself, such as a Notion database, and
+            hooks that share a match key work on the same work items (a clock-in and its clock-out). The System user
+            makes them, with the template's rules. Each hook's page has its source and its delivery log.
           </p>
         </div>
         <Button variant="primary" size="sm" stretch="auto" label="Add a hook" onClick={actions.add} />
@@ -479,6 +536,24 @@ export function TeamosProjectHooks({ workspaceSlug, projectId }: { workspaceSlug
                   {hook.paused && <Badge variant="warning" size="sm" label="Paused" />}
                 </span>
                 {hook.about && <span className="text-body-xs-regular text-tertiary">{hook.about}</span>}
+                {(hook.mode !== "upsert" ||
+                  hook.match_key ||
+                  hook.adapter !== "json" ||
+                  "every_minutes" in hook.pull) && (
+                  <span className="flex flex-wrap gap-1">
+                    {hook.mode !== "upsert" && (
+                      <Badge
+                        variant="neutral"
+                        size="sm"
+                        label={hook.mode === "create" ? "Only makes" : "Only updates"}
+                      />
+                    )}
+                    {hook.match_key && <Badge variant="neutral" size="sm" label={`Match: ${hook.match_key}`} />}
+                    {hook.adapter === "notion" && <Badge variant="neutral" size="sm" label="Notion" />}
+                    {"every_minutes" in hook.pull && <Badge variant="neutral" size="sm" label="Pulls" />}
+                    {hook.pending_verification_token && <Badge variant="warning" size="sm" label="Verify in Notion" />}
+                  </span>
+                )}
               </div>
             </td>
             <td className={`${cell} ${hook.template_removed ? "text-danger-primary" : ""}`}>

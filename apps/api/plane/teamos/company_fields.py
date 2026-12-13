@@ -15,7 +15,7 @@ from .errors import TeamosError
 from .models import Field, FieldOption
 
 # The field types offered so far (the model has more: person, checkbox).
-FIELD_TYPES = {"text": "Text", "number": "Number", "date": "Date", "choice": "Choice"}
+FIELD_TYPES = {"text": "Text", "number": "Number", "date": "Date", "datetime": "Date and time", "choice": "Choice"}
 FIELD_LABEL_LIMIT, OPTION_LIMIT = 60, 80
 MAX_FIELDS, MAX_OPTIONS = 30, 50
 RELOAD = "reload the page and choose again"

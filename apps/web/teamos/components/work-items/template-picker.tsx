@@ -30,6 +30,7 @@ import type { EditorRefApi } from "@plane/editor";
 import type { TIssue } from "@plane/types";
 import { TeamosTemplatesService } from "@/teamos/services/templates.service";
 import type { TTeamosCreateFields, TTeamosTemplate } from "@/teamos/types";
+import { inputType } from "@/teamos/components/field-input";
 
 const service = new TeamosTemplatesService();
 const NONE = "none";
@@ -170,7 +171,7 @@ export function TeamosTemplatePicker({
                 orientation="vertical"
                 name={`teamos-${field.key}`}
                 label={label}
-                type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+                type={inputType(field.type)}
                 value={value}
                 onChange={(event) => setField(field.key, event.target.value)}
               />

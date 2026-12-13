@@ -7,13 +7,17 @@ A value is one teamos_field_value row (models/fields.py), in the column for its 
 be searched and sorted; an empty value is a row with every column empty.
 
 What a request may send for each type: text, a string (up to 2000 characters); number, a number or a string
-of one; date, "YYYY-MM-DD"; choice, an option's id or its label (any case); person, a member's id;
+of one; date, "YYYY-MM-DD"; datetime, an ISO 8601 time ("2026-12-13T08:30:00+04:00"; without an offset it is
+the workspace's own time zone); choice, an option's id or its label (any case); person, a member's id;
 checkbox, true or false. An empty string or null leaves the field empty.
 """
 
 import datetime
 import uuid
 from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo
+
+from django.utils.dateparse import parse_datetime
 
 from .models import FieldOption
 from .plane import WorkspaceMember
@@ -25,6 +29,7 @@ COLUMNS = {
     "text": "value_text",
     "number": "value_number",
     "date": "value_date",
+    "datetime": "value_datetime",
     "choice": "value_option",
     "person": "value_user",
     "checkbox": "value_bool",
@@ -73,6 +78,8 @@ def parse(field, raw, options, workspace):
             return {"value_date": datetime.date.fromisoformat(str(raw).strip())}
         except ValueError:
             raise ValueError(f"{label}: type a date as YYYY-MM-DD.") from None
+    if field.type == "datetime":
+        return {"value_datetime": a_moment(raw, workspace, label)}
     if field.type == "choice":
         text = str(raw).strip()
         for option in options:
@@ -102,6 +109,35 @@ def parse(field, raw, options, workspace):
     raise ValueError(f"{label}: this field has an unknown type.")
 
 
+def zone_of(workspace):
+    try:
+        return ZoneInfo(getattr(workspace, "timezone", None) or "UTC")
+    except Exception:  # an unknown zone name: UTC, as Plane's own default
+        return ZoneInfo("UTC")
+
+
+def a_moment(raw, workspace, label):
+    """An aware datetime from ISO 8601 text (or a datetime); a time with no offset is the workspace's."""
+    if isinstance(raw, datetime.datetime):
+        moment = raw
+    else:
+        text = str(raw).strip().replace(" ", "T", 1)
+        try:
+            moment = parse_datetime(text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text)
+        except ValueError:
+            moment = None
+        if moment is None:
+            raise ValueError(f"{label}: type a date and time as YYYY-MM-DDTHH:MM, with its offset or without.")
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=zone_of(workspace))
+    return moment
+
+
+def local_moment(moment, workspace):
+    """The moment in the workspace's own time zone, as a datetime-local input takes it: YYYY-MM-DDTHH:MM."""
+    return moment.astimezone(zone_of(workspace)).strftime("%Y-%m-%dT%H:%M")
+
+
 def number_text(number):
     text = format(number.normalize(), "f")
     return text.rstrip("0").rstrip(".") if "." in text else text
@@ -122,6 +158,9 @@ def shown(field, row, options):
             value = text = number_text(row.value_number)
         elif row.value_date is not None:
             value = text = row.value_date.isoformat()
+        elif row.value_datetime is not None:
+            value = local_moment(row.value_datetime, field.workspace)
+            text = value.replace("T", " ")
         elif row.value_option_id is not None:
             value, text = str(row.value_option_id), row.value_option.label
         elif row.value_user_id is not None:

@@ -22,6 +22,8 @@ class FieldType(models.TextChoices):
     TEXT = "text"
     NUMBER = "number"
     DATE = "date"
+    # A moment: a date and a time of day, kept in UTC (a clock-in, a visit's start).
+    DATETIME = "datetime"
     # One of the field's options.
     CHOICE = "choice"
     # A member of the workspace.
@@ -101,7 +103,15 @@ class FieldUse(TeamosModel):
         ordering = ["position"]
 
 
-VALUE_COLUMNS = ["value_text", "value_number", "value_date", "value_option", "value_user", "value_bool"]
+VALUE_COLUMNS = [
+    "value_text",
+    "value_number",
+    "value_date",
+    "value_datetime",
+    "value_option",
+    "value_user",
+    "value_bool",
+]
 
 
 class FieldValue(WorkspaceModel):
@@ -112,6 +122,7 @@ class FieldValue(WorkspaceModel):
     value_text = models.TextField(null=True, blank=True)
     value_number = models.DecimalField(max_digits=24, decimal_places=6, null=True, blank=True)
     value_date = models.DateField(null=True, blank=True)
+    value_datetime = models.DateTimeField(null=True, blank=True)
     value_option = models.ForeignKey(FieldOption, on_delete=models.RESTRICT, null=True, blank=True, related_name="+")
     value_user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name=PLANE
@@ -132,7 +143,8 @@ class FieldValue(WorkspaceModel):
                 ),
                 name="teamos_field_value_one_column",
                 violation_error_message=(
-                    "A field value is one thing only: text, a number, a date, an option, a person or a checkbox."
+                    "A field value is one thing only: text, a number, a date, a date and time, an option, a person "
+                    "or a checkbox."
                 ),
             ),
         ]
