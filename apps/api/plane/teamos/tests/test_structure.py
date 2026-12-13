@@ -274,9 +274,8 @@ class TestDepartmentsAndRoles:
             'Changed the role "Handler": name, Assign work; made it the lead role'
         )
         clash = client.patch(URL + f"roles/{company['handler_role'].id}/", {"name": "head of claims"}, format="json")
-        assert (
-            clash.status_code == 409 and clash.json()["error"] == '"Claims" already has a role called "head of claims".'
-        )
+        assert clash.status_code == 409
+        assert clash.json()["error"] == 'The company already has a role called "Head of Claims", in "Claims".'
 
     def test_a_role_moved_out_of_its_department_leads_it_no_more(self, company):
         client = client_for(company["admin"])
@@ -289,8 +288,9 @@ class TestDepartmentsAndRoles:
         client = client_for(company["hr"])
         refused = client.delete(URL + f"roles/{company['handler_role'].id}/")
         assert refused.status_code == 409
-        assert (
-            refused.json()["error"] == "Hugo still hold this role: move them to another role, or give them an end date."
+        assert refused.json()["error"] == (
+            "Hugo still hold this role, so it cannot be deleted: deactivate it instead (they keep it, and nobody new "
+            "is given it), or move them to another role first."
         )
         Person.objects.filter(full_name="Hugo").update(end_date=datetime.date(2021, 1, 1))
         assert client.delete(URL + f"roles/{company['handler_role'].id}/").status_code == 200
@@ -332,20 +332,16 @@ class TestDepartmentsAndRoles:
         assert company["people_dept"].merged_into_id == company["claims"].id
         assert Role.objects.get(id=company["officer"].id).department_id == company["claims"].id
 
-    def test_a_merge_with_a_name_clash_changes_nothing(self, company):
-        client = client_for(company["admin"])
-        Role.objects.create(
-            workspace=company["ws"], department=company["people_dept"], level=company["staff"], name="Handler"
-        )
-        answer = client.post(
-            URL + f"departments/{company['people_dept'].id}/merge/",
-            {"into_department_id": str(company["claims"].id)},
+    def test_a_role_name_is_used_once_in_the_company(self, company):
+        # So a merge of departments never brings two roles of one name together.
+        answer = client_for(company["admin"]).post(
+            URL + "roles/",
+            {"name": "handler", "department_id": str(company["people_dept"].id), "level_id": str(company["staff"].id)},
             format="json",
         )
         assert answer.status_code == 409
-        assert answer.json()["error"] == '"Claims" already has a role called "Handler": rename one of them first.'
-        company["people_dept"].refresh_from_db()
-        assert company["people_dept"].retired_at is None
+        assert answer.json()["error"] == 'The company already has a role called "Handler", in "Claims".'
+        assert not Role.objects.filter(department=company["people_dept"], name__iexact="handler").exists()
 
     def test_split_roles_into_a_new_department(self, company):
         client = client_for(company["hr"])
