@@ -23,6 +23,7 @@ import { WorkspaceMembersList } from "@/components/workspace/settings/members-li
 import { SettingsContentWrapper } from "@/components/settings/content-wrapper";
 import { SettingsHeading } from "@/components/settings/heading";
 import { SendWorkspaceInvitationModal } from "@/components/workspace/members";
+import { reasonOr } from "@/teamos/components/auth/reasons"; // TEAMOS: the server's reason for a refused invite
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 import { useWorkspace } from "@/hooks/store/use-workspace";
@@ -69,6 +70,7 @@ const WorkspaceMembersSettingsPage = observer(function WorkspaceMembersSettingsP
         const err = error as Error & { error?: string };
         message = err.error;
       }
+      message ??= reasonOr(error, undefined); // TEAMOS: the server's reason (already invited, admin by the super user)
       setToast({
         type: "error",
         title: "Error!",

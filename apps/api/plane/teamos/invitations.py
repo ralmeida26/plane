@@ -20,6 +20,14 @@ invitation answers "Emails sent successfully" and sends nothing.
   address with the same role, in one transaction. The new invitation has a new id and link, and its
   VALID_DAYS days start again; the link in the earlier email stops working. Plane's own task mails it.
   It is also how an invitation is renewed before it expires.
+- Already a member, already invited. Plane's invite form refuses the whole request when any address is a
+  member, without saying which, and when an address already has an invitation it answers "Emails sent
+  successfully" and sends nothing (its unique row, ignore_conflicts). refuse_taken() refuses both first, in a
+  marked line, naming each address, and nothing is sent; an expired invitation does not count, and
+  clear_expired() removes it just before Plane writes the new one, so the address does get an email.
+- A link that no longer works. Plane's join page answers a link whose invitation is gone with "The required
+  object does not exist." refuse_gone() says why, from Plane's soft-deleted row: it was cancelled (Remove),
+  sent again with a new link (resend), or already accepted.
 """
 
 import datetime
@@ -125,6 +133,88 @@ def refuse_expired_among(ids, email):
         f"{which} expired. Invitations are valid for {VALID_DAYS} days: reload the page, and {SEND_IT_AGAIN}.",
         expired=expired,
     )
+
+
+# ---- already a member or invited, and links that no longer work ---------------------------------
+def addresses(emails):
+    """The addresses of Plane's invite form ([{"email", "role"}, ...]), as Plane keeps them: trimmed and
+    lower-cased."""
+    found = []
+    for row in emails or []:
+        email = row.get("email") if isinstance(row, dict) else None
+        if isinstance(email, str) and email.strip():
+            found.append(email.strip().lower())
+    return found
+
+
+def refuse_taken(workspace, emails):
+    """None, or 409 naming each address that is already an active member of the workspace or has an invitation
+    that has not expired. Nothing is sent then."""
+    wanted = set(addresses(emails))
+    if not wanted:
+        return None
+    members = sorted(
+        {
+            email.lower()
+            for email in WorkspaceMember.objects.filter(workspace=workspace, is_active=True).values_list(
+                "member__email", flat=True
+            )
+            if email and email.lower() in wanted
+        }
+    )
+    invited = {}
+    for row in live(WorkspaceMemberInvite.objects.filter(workspace=workspace)).order_by("created_at"):
+        if row.email.lower() in wanted and row.email.lower() not in members:
+            invited[row.email.lower()] = row
+    if not members and not invited:
+        return None
+    reasons = [f"{email} is already a member of the workspace." for email in members]
+    reasons += [
+        f"{email} was already invited on {day(row.created_at, workspace)}: use Resend invite in the list of "
+        "invitations, or remove that invitation first."
+        for email, row in sorted(invited.items())
+    ]
+    return Response(
+        {
+            "error": " ".join(reasons) + " No invitation was sent: remove these addresses and send again.",
+            "error_code": "ALREADY_MEMBER_OR_INVITED",
+            "members": members,
+            "invited": sorted(invited),
+        },
+        status=status.HTTP_409_CONFLICT,
+    )
+
+
+def clear_expired(workspace, emails):
+    """Remove the expired invitations of these addresses, as the job would, so Plane's new one is written."""
+    wanted = addresses(emails)
+    if wanted:
+        WorkspaceMemberInvite.objects.filter(
+            workspace=workspace, email__in=wanted, created_at__lte=timezone.now() - VALID_FOR
+        ).delete()
+
+
+GONE = "INVITATION_GONE"
+CANCELLED = "This invitation was cancelled by an admin of the workspace, so the link no longer works. "
+REPLACED = "This invitation was sent again with a new link, so this one no longer works. "
+
+
+def refuse_gone(slug, pk):
+    """None while the invitation is there; else 410 with why its link no longer works."""
+    if WorkspaceMemberInvite.objects.filter(pk=pk, workspace__slug=slug).exists():
+        return None
+    row = WorkspaceMemberInvite.all_objects.filter(pk=pk, workspace__slug=slug).first()
+    if row is None:
+        return None  # never there: Plane's own 404
+    if row.accepted:
+        message = "This invitation was already accepted. Sign in to open the workspace."
+    elif Audit.objects.filter(action=RESENT, entity_type="invitation", before__id=str(row.id)).exists():
+        message = REPLACED + "Use the link in the latest email you were sent."
+    elif is_expired(row):
+        return refuse_expired(row)
+    else:
+        message = CANCELLED + "Ask an admin of the workspace to invite you again."
+    return Response({"error": message, "error_code": GONE}, status=status.HTTP_410_GONE)
 
 
 # ---- for the Members settings page --------------------------------------------------------------
