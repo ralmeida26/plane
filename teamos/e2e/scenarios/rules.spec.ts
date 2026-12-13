@@ -24,7 +24,8 @@ type Row = { id: string; name: string; origin: string; start_date: string | null
  * The task rules (apps/api/plane/teamos/task_rules.py) in the real stack: a change made through Plane's own API
  * reaches our reactions through Plane's worker. An admin picks a new Tasks project and makes two task types, the
  * second following the first; a member makes a task of the first, starts it in Plane (it gets today as its start
- * date) and completes it (the task that follows is made). Then the admin runs the rules from the Tasks page.
+ * date) and completes it (the task that follows is made). Then the admin runs the rules from the Admin page,
+ * which the member sees only if they may edit the org chart; the Tasks page has no such button.
  * The types are retired, and the project archived, at the end.
  */
 test("The task rules react to Plane's own changes, and run on demand", async ({ scenario, signedIn }) => {
@@ -103,16 +104,21 @@ test("The task rules react to Plane's own changes, and run on demand", async ({ 
       )
       .toEqual([`Follow ${code} (chain)`]);
 
-    // Run from the Tasks page, by whoever may.
-    await admin.goto(`/${scenario.slug}/teamos/tasks/`);
+    // Run from the Admin page, by whoever may edit the org chart.
+    await admin.goto(`/${scenario.slug}/teamos/admin/`);
     await admin.getByRole("button", { name: "Run the rules now" }).click();
     await expect(
       admin.getByRole("region", { name: "Notifications" }).getByText("Ran the rules.").first()
     ).toBeVisible();
+    await expect(admin.getByText(/^Ran the rules at /)).toBeVisible();
     await page.goto(`/${scenario.slug}/teamos/tasks/`);
     await expect(page.getByRole("heading", { level: 1, name: "Tasks" })).toBeVisible();
-    if (member.expect.may["Edit the org chart"]?.[0] !== "yes")
+    await expect(page.getByRole("button", { name: "Run the rules now" })).toHaveCount(0);
+    if (member.expect.may["Edit the org chart"]?.[0] !== "yes") {
+      await page.goto(`/${scenario.slug}/teamos/admin/`);
+      await expect(page.getByText(/uses the Admin page\.$/)).toBeVisible();
       await expect(page.getByRole("button", { name: "Run the rules now" })).toHaveCount(0);
+    }
   } finally {
     // One after another: the type that leads to the other first; then the project.
     await cleanup.reduce(

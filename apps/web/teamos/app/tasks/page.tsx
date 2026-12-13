@@ -133,7 +133,6 @@ function TasksPage() {
   const [dialog, setDialog] = useState<"new" | "intake" | "save" | null>(null);
   const [moving, setMoving] = useState<TTeamosTaskPerson | null>(null);
   const [find, setFind] = useState(route.q ?? "");
-  const [running, setRunning] = useState(false);
 
   /** Goes to the same page with these settings; null or "" takes one away. */
   const go = (change: Record<string, string | null>, replace = false) => {
@@ -177,41 +176,8 @@ function TasksPage() {
               {m?.project && ready && <> Each task is a work item of the {m.project.name} project.</>}
             </p>
           </div>
-          {m && ready && (m.me.can_create || m.me.can_run_rules) && (
+          {m && ready && m.me.can_create && (
             <div className="flex flex-wrap gap-2">
-              {m.me.can_run_rules && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  stretch="auto"
-                  label="Run the rules now"
-                  loading={running}
-                  onClick={() => {
-                    setRunning(true);
-                    tasksService
-                      .runRules(slug)
-                      .then(
-                        (answer) => {
-                          if (answer.failed.length > 0)
-                            setToast({
-                              type: "error",
-                              title: "Some rules did not run",
-                              message: [answer.summary, ...answer.failed].join(" "),
-                            });
-                          else setToast({ type: "success", title: "Ran the rules.", message: answer.summary });
-                          return refresh();
-                        },
-                        (failure) =>
-                          setToast({
-                            type: "error",
-                            title: "The rules did not run",
-                            message: toTeamosError(failure).message,
-                          })
-                      )
-                      .finally(() => setRunning(false));
-                  }}
-                />
-              )}
               {m.me.can_create && m.templates.length > 0 && (
                 <Button
                   variant="secondary"

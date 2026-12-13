@@ -464,8 +464,3 @@ class TestRunNow:
         )
         body = client_for(rules["hr"]).post(RUN).json()
         assert body["failed"] == ["Archive closed tasks: The disk is full."]
-
-    def test_the_tasks_page_knows_who_may(self, rules):
-        meta = f"{BASE}tasks/meta/"
-        assert client_for(rules["hr"]).get(meta).json()["me"]["can_run_rules"] is True
-        assert client_for(rules["handler"]).get(meta).json()["me"]["can_run_rules"] is False
