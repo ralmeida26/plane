@@ -22,6 +22,7 @@ from plane.db.models import Project, ProjectMember, ProjectUserProperty, Workspa
 from plane.bgtasks.project_add_user_email_task import project_add_user_email
 from plane.utils.host import base_host
 from plane.app.permissions.base import allow_permission, ROLE
+from plane.teamos import members as teamos_members  # TEAMOS: the instance admin stays in their projects
 
 # Personal fields of a membership row, only returned to the member who owns it
 PERSONAL_MEMBER_FIELDS = ("preferences", "view_props", "default_props")
@@ -322,6 +323,8 @@ class ProjectMemberViewSet(BaseViewSet):
             member__is_bot=False,
             is_active=True,
         )
+        if refusal := teamos_members.refuse_project_removal(project_member):  # TEAMOS: the instance admin stays
+            return refusal  # TEAMOS: 403, with the reason
         # check requesting user role
         requesting_project_member = ProjectMember.objects.get(
             workspace__slug=slug,
@@ -354,6 +357,8 @@ class ProjectMemberViewSet(BaseViewSet):
             member=request.user,
             is_active=True,
         )
+        if refusal := teamos_members.refuse_project_leaving(project_member):  # TEAMOS: the instance admin stays
+            return refusal  # TEAMOS: 403, with the reason
 
         # Check if the leaving user is the only admin of the project
         if (

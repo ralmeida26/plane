@@ -168,7 +168,7 @@ export const AccountTypeColumn = observer(function AccountTypeColumn(props: Acco
   const teamosLocked = useTeamosLockedMember(workspaceSlug, rowData.member.id); // TEAMOS: the instance admin's role
   const teamosRules = useTeamosAdminRules(workspaceSlug, rowData.role); // TEAMOS: only the super user manages admins
   const teamosRoleOptions = ROLE_OPTIONS.filter((o) => teamosRules.canMakeAdmin || o.key !== EUserPermissions.ADMIN); // TEAMOS
-  const isRoleNonEditable = isCurrentUser || !isAdminRole || teamosLocked || !teamosRules.canManage; // TEAMOS: locked
+  const isRoleNonEditable = isCurrentUser || !isAdminRole || teamosLocked || !teamosRules.canChangeRole; // TEAMOS: locked
   const isSuspended = rowData.is_active === false;
 
   return (

@@ -5,7 +5,8 @@
 
 from django.urls import path, re_path
 
-from .people import Chart, PeopleList, PersonDetail, PlannedMove
+from .people import Chart, PeopleList, PersonDetail, PersonLine, PlannedMove
+from .designations import Designations, MemberDesignation
 from .views import (
     AuditEndpoint,
     InstanceAdminsEndpoint,
@@ -29,6 +30,7 @@ from .structure import (
     RoleDetail,
     RoleList,
     StructureRead,
+    StructureTree,
 )
 
 urlpatterns = [
@@ -57,6 +59,7 @@ urlpatterns = [
     ),
     # Structure: levels, departments, roles and their settings (structure.py).
     path("workspaces/<str:slug>/structure/", StructureRead.as_view(), name="teamos-structure"),
+    path("workspaces/<str:slug>/structure/tree/", StructureTree.as_view(), name="teamos-structure-tree"),
     path("workspaces/<str:slug>/structure/levels/", LevelList.as_view(), name="teamos-levels"),
     path("workspaces/<str:slug>/structure/levels/order/", LevelOrder.as_view(), name="teamos-level-order"),
     path("workspaces/<str:slug>/structure/levels/ladder/", LevelLadder.as_view(), name="teamos-level-ladder"),
@@ -81,8 +84,16 @@ urlpatterns = [
     path("workspaces/<str:slug>/structure/roles/<uuid:role_id>/", RoleDetail.as_view(), name="teamos-role"),
     # People (people.py)
     path("workspaces/<str:slug>/chart/", Chart.as_view(), name="teamos-chart"),
+    # Designations on the Members page (designations.py)
+    path("workspaces/<str:slug>/designations/", Designations.as_view(), name="teamos-designations"),
+    path(
+        "workspaces/<str:slug>/designations/members/<uuid:user_id>/",
+        MemberDesignation.as_view(),
+        name="teamos-member-designation",
+    ),
     path("workspaces/<str:slug>/people/", PeopleList.as_view(), name="teamos-people"),
     path("workspaces/<str:slug>/people/<uuid:person_id>/", PersonDetail.as_view(), name="teamos-person"),
+    path("workspaces/<str:slug>/people/<uuid:person_id>/line/", PersonLine.as_view(), name="teamos-person-line"),
     path(
         "workspaces/<str:slug>/people/<uuid:person_id>/planned-move/",
         PlannedMove.as_view(),

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import type { TTeamosInstanceAdmins, TTeamosReactivated } from "@/teamos/types";
+import type { TTeamosDesignations, TTeamosInstanceAdmins, TTeamosReactivated } from "@/teamos/types";
 import { TeamosAPIService } from "./api.service";
 
 /** The workspace's members as Plane's Members settings need them (apps/api/plane/teamos/members.py). */
@@ -18,6 +18,20 @@ export class TeamosMembersService extends TeamosAPIService {
     return this.send<TTeamosReactivated>(
       "post",
       `/api/teamos/workspaces/${workspaceSlug}/members/${userId}/reactivate/`
+    );
+  }
+
+  /** Each member's role in the org chart, and the roles that can be given. */
+  async designations(workspaceSlug: string): Promise<TTeamosDesignations> {
+    return this.read<TTeamosDesignations>(`/api/teamos/workspaces/${workspaceSlug}/designations/`);
+  }
+
+  /** Give a member a role in the org chart: the instance admin and the workspace's admins may. */
+  async assignDesignation(workspaceSlug: string, userId: string, roleId: string): Promise<TTeamosDesignations> {
+    return this.send<TTeamosDesignations>(
+      "post",
+      `/api/teamos/workspaces/${workspaceSlug}/designations/members/${userId}/`,
+      { role_id: roleId }
     );
   }
 }

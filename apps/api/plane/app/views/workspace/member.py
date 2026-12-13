@@ -132,6 +132,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        role_before = workspace_member.role  # TEAMOS: the role before, for the audit trail
         with transaction.atomic():
             if is_guest:
                 ProjectMember.objects.filter(
@@ -140,6 +141,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
             workspace_member.role = role
             # Write only these columns so a concurrent removal or view_props save isn't reverted.
             workspace_member.save(update_fields=["role", "updated_at", "updated_by"])
+            teamos_members.record_role_change(request.user, workspace_member, role_before)  # TEAMOS: who and when
 
         return Response(WorkSpaceMemberSerializer(workspace_member).data, status=status.HTTP_200_OK)
 

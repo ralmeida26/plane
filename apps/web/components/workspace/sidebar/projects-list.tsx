@@ -26,7 +26,6 @@ import { copyUrlToClipboard, cn, orderJoinedProjects } from "@plane/utils";
 import { CreateProjectModal } from "@/components/project/create-project-modal";
 // hooks
 import { useAppTheme } from "@/hooks/store/use-app-theme";
-import { useCommandPalette } from "@/hooks/store/use-command-palette";
 import { useProject } from "@/hooks/store/use-project";
 import { useUserPermissions } from "@/hooks/store/user";
 import { useProjectNavigationPreferences } from "@/hooks/use-navigation-preferences";
@@ -44,7 +43,6 @@ export const SidebarProjectsList = observer(function SidebarProjectsList() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   // store hooks
   const { t } = useTranslation();
-  const { toggleCreateProjectModal } = useCommandPalette();
   const { allowPermissions } = useUserPermissions();
   const { preferences: projectPreferences } = useProjectNavigationPreferences();
   const { isExtendedProjectSidebarOpened, toggleExtendedProjectSidebar } = useAppTheme();
@@ -247,18 +245,6 @@ export const SidebarProjectsList = observer(function SidebarProjectsList() {
           </Collapsible>
         </>
 
-        {isAuthorizedUser && joinedProjects?.length === 0 && (
-          <ListItem density="comfortable">
-            <ListItemButton
-              type="button"
-              onClick={() => {
-                toggleCreateProjectModal(true);
-              }}
-            >
-              <ListItemLabel>{t("add_project")}</ListItemLabel>
-            </ListItemButton>
-          </ListItem>
-        )}
       </div>
     </>
   );

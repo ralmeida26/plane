@@ -34,6 +34,7 @@ from plane.utils.openapi import (
     PROJECT_MEMBER_EXAMPLE,
     create_paginated_response,
 )
+from plane.teamos import members as teamos_members  # TEAMOS: the instance admin stays in their projects
 
 
 class WorkspaceMemberAPIEndpoint(BaseAPIView):
@@ -230,6 +231,8 @@ class ProjectMemberDetailAPIEndpoint(ProjectMemberListCreateAPIEndpoint):
     )
     def delete(self, request, slug, project_id, pk):
         project_member = ProjectMember.objects.get(project_id=project_id, workspace__slug=slug, pk=pk)
+        if refusal := teamos_members.refuse_project_removal(project_member):  # TEAMOS: the instance admin stays
+            return refusal  # TEAMOS: 403, with the reason
         project_member.is_active = False
         project_member.save()
         return Response(status=status.HTTP_204_NO_CONTENT)
