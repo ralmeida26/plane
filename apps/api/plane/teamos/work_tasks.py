@@ -344,27 +344,34 @@ def create_task(access, body, origin=None):
 
 
 # ---- a person fills in an intake --------------------------------------------------------------------
-def first_owner(access, project, task_type):
-    """The lead of the type's default department, when they have a login and are in the project."""
-    lead = access.rolemap.department_lead(task_type.default_department_id)
+def first_owner(access, project, department_id):
+    """The lead of the department, when they have a login and are in the project."""
+    lead = access.rolemap.department_lead(department_id) if department_id else None
     user_id = lead.get("user_id") if lead else None
     return user_id if user_id and is_member(project, user_id) else None
 
 
-def spawn(access, project, states, task_type, parent, title, origin):
-    owner = first_owner(access, project, task_type)
+def spawn(
+    access, project, states, task_type, parent, name, origin, kind=TaskOrigin.INTAKE, department_id=None, **links
+):
+    """One task of a type, the way TeamOS makes it on its own (test-plane's spawn): named `name`, in the
+    department given or the type's default, owned by that department's lead (when in the project), else in its
+    queue, with the type's priority and a deadline from its turnaround. links: Task's previous_issue and
+    transition (what follows a task), or schedule and scheduled_for (a schedule's task)."""
+    department_id = department_id or task_type.default_department_id
+    owner = first_owner(access, project, department_id)
     deadline = None
     if task_type.turnaround_days is not None:
         deadline = add_working_days(workspace_today(access.workspace), task_type.turnaround_days)
     data = {
-        "name": f"{task_type.name}: {title}"[:NAME_LIMIT],
+        "name": name[:NAME_LIMIT],
         "description_html": "<p></p>",
         "state_id": str(states["unstarted" if owner else "backlog"].id),
         "priority": task_type.default_priority,
         "assignee_ids": [str(owner)] if owner else [],
         "label_ids": [str(tasks_project.label_of(task_type, project).id)],
         "target_date": deadline.isoformat() if deadline else None,
-        "parent_id": str(parent.id),
+        "parent_id": str(parent.id) if parent else None,
     }
     issue = create_work_item(access.user, project, data, origin)
     Task.objects.create(
@@ -372,8 +379,9 @@ def spawn(access, project, states, task_type, parent, title, origin):
         issue=issue,
         project=project,
         type=task_type,
-        department_id=task_type.default_department_id,
-        origin=TaskOrigin.INTAKE,
+        department_id=department_id,
+        origin=kind,
+        **links,
     )
     return issue
 

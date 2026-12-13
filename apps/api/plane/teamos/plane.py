@@ -59,7 +59,10 @@ __all__ = [
     "add_project_member",
     "auth_base_host",
     "base_host",
+    "add_comment",
+    "archive_work_item",
     "create_work_item",
+    "update_work_item",
     "get_configuration_value",
     "invalidate_cache_directly",
     "log_exception",
@@ -152,4 +155,145 @@ def add_project_member(project, user, role):
         )
     return member
 
+
+def update_work_item(actor, issue, data, origin=None):
+    """A change of a work item as Plane's own update request makes it (IssueViewSet.partial_update): its
+    current state as IssueDetailSerializer gives it (with the assignee, label and module ids Plane's view
+    adds), the serializer, then the activity and webhook tasks, so Plane's history says who changed what."""
+    import json
+
+    from crum import impersonate
+    from django.contrib.postgres.aggregates import ArrayAgg
+    from django.contrib.postgres.fields import ArrayField
+    from django.core.serializers.json import DjangoJSONEncoder
+    from django.db.models import Q, UUIDField, Value
+    from django.db.models.functions import Coalesce
+    from django.utils import timezone
+
+    from plane.app.serializers import IssueCreateSerializer, IssueDetailSerializer
+    from plane.bgtasks.issue_activities_task import issue_activity
+    from plane.bgtasks.webhook_task import model_activity
+    from plane.utils.serializers import writable_data
+
+    def ids(path, keep):
+        return Coalesce(ArrayAgg(path, distinct=True, filter=keep), Value([], output_field=ArrayField(UUIDField())))
+
+    current = (
+        Issue.objects.filter(pk=issue.pk)
+        .annotate(
+            label_ids=ids("labels__id", ~Q(labels__id__isnull=True) & Q(label_issue__deleted_at__isnull=True)),
+            assignee_ids=ids(
+                "assignees__id",
+                ~Q(assignees__id__isnull=True)
+                & Q(assignees__member_project__is_active=True)
+                & Q(issue_assignee__deleted_at__isnull=True),
+            ),
+            module_ids=ids(
+                "issue_module__module_id",
+                ~Q(issue_module__module_id__isnull=True)
+                & Q(issue_module__module__archived_at__isnull=True)
+                & Q(issue_module__deleted_at__isnull=True),
+            ),
+        )
+        .first()
+    )
+    current_instance = json.dumps(IssueDetailSerializer(current).data, cls=DjangoJSONEncoder)
+    serializer = IssueCreateSerializer(current, data=data, partial=True, context={"project_id": issue.project_id})
+    serializer.is_valid(raise_exception=True)
+    with impersonate(actor):
+        serializer.save()
+    accepted = writable_data(serializer, data)
+    issue_activity.delay(
+        type="issue.activity.updated",
+        requested_data=json.dumps(accepted, cls=DjangoJSONEncoder),
+        actor_id=str(actor.id),
+        issue_id=str(issue.pk),
+        project_id=str(issue.project_id),
+        current_instance=current_instance,
+        epoch=int(timezone.now().timestamp()),
+        notification=True,
+        origin=origin,
+    )
+    model_activity.delay(
+        model_name="issue",
+        model_id=str(issue.pk),
+        requested_data=accepted,
+        current_instance=current_instance,
+        actor_id=actor.id,
+        slug=issue.workspace.slug,
+        origin=origin,
+    )
+    return serializer.instance
+
+
+def add_comment(actor, issue, comment_html, origin=None):
+    """A comment as Plane's own comment request makes one (IssueCommentViewSet.create): the serializer, then
+    the activity and webhook tasks, so it is in the work item's Activity and notifies its subscribers."""
+    import json
+
+    from crum import impersonate
+    from django.core.serializers.json import DjangoJSONEncoder
+    from django.utils import timezone
+
+    from plane.app.serializers import IssueCommentSerializer
+    from plane.bgtasks.issue_activities_task import issue_activity
+    from plane.bgtasks.webhook_task import model_activity
+
+    data = {"comment_html": comment_html}
+    serializer = IssueCommentSerializer(data=data)
+    serializer.is_valid(raise_exception=True)
+    with impersonate(actor):
+        serializer.save(project_id=issue.project_id, issue_id=issue.pk, actor=actor)
+    issue_activity.delay(
+        type="comment.activity.created",
+        requested_data=json.dumps(serializer.data, cls=DjangoJSONEncoder),
+        actor_id=str(actor.id),
+        issue_id=str(issue.pk),
+        project_id=str(issue.project_id),
+        current_instance=None,
+        epoch=int(timezone.now().timestamp()),
+        notification=True,
+        origin=origin,
+    )
+    model_activity.delay(
+        model_name="issue_comment",
+        model_id=str(serializer.data["id"]),
+        requested_data=data,
+        current_instance=None,
+        actor_id=actor.id,
+        slug=issue.workspace.slug,
+        origin=origin,
+    )
+    return serializer.instance
+
+
+def archive_work_item(actor, issue, origin=None, automation=False):
+    """A closed work item archived as Plane's own "Archive" does it (IssueArchiveViewSet.archive): the activity
+    task first, with the work item as it was, then archived_at set to today. automation: Plane's history says
+    "Plane has archived the issue", as for its own automatic archiving, instead of the actor's archive."""
+    import json
+
+    from crum import impersonate
+    from django.core.serializers.json import DjangoJSONEncoder
+    from django.utils import timezone
+
+    from plane.app.serializers import IssueSerializer
+    from plane.bgtasks.issue_activities_task import issue_activity
+
+    today = timezone.now().date()
+    issue_activity.delay(
+        type="issue.activity.updated",
+        requested_data=json.dumps({"archived_at": str(today), "automation": automation}),
+        actor_id=str(actor.id),
+        issue_id=str(issue.id),
+        project_id=str(issue.project_id),
+        current_instance=json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder),
+        epoch=int(timezone.now().timestamp()),
+        notification=True,
+        origin=origin,
+    )
+    issue.archived_at = today
+    with impersonate(actor):
+        issue.save()
+    return issue
 
