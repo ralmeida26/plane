@@ -10,7 +10,7 @@ back at its end (pytest-django's django_db), so a test leaves no data behind.
 
 import pytest
 
-from plane.db.models import Issue, Label, Project, ProjectMember, Workspace, WorkspaceMember
+from plane.db.models import Issue, Label, Project, ProjectMember, State, Workspace, WorkspaceMember
 from plane.teamos.models import Department, Level, Person, Role
 from plane.tests.conftest import api_client, create_user, session_client, user_data, workspace  # noqa: F401
 from plane.tests.conftest_external import mock_celery, mock_redis  # noqa: F401
