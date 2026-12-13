@@ -8,18 +8,23 @@ their own, as many as they need (MAX_DASHBOARDS), keeps one private or shares it
 arranges its widgets: their order, width and height. A shared dashboard shows each person their own figures
 (widgets.py), so sharing one shares how it is laid out, never what the viewer may not read.
 
+A new dashboard starts empty, from a template (dashboard_templates.py: test-plane's Dashboard is one) or as a
+copy of a dashboard the member sees, whose widgets it copies; either way it is then theirs to change.
+
 Who: a dashboard is seen by its owner, and by every member of the workspace when it is shared. Its owner changes
 it; an admin of the workspace may change or delete a shared one too, so a dashboard whose owner has left can
 still be kept. Dashboards are not in the audit trail: like saved filters, they are people's own views and change
 none of the company's data.
 """
 
+import uuid
+
 from django.db import transaction
 from django.db.models import Count, Max, Q
 from rest_framework import status
 from rest_framework.response import Response
 
-from . import widgets
+from . import dashboard_templates, widgets
 from .errors import TeamosError
 from .field_values import person_name
 from .models import Dashboard, Widget
@@ -177,21 +182,53 @@ def list_dashboards(access):
             dashboard_dict(access, row, widget_count=row.count)
             for row in sorted(mine, key=order) + sorted(shared, key=order)
         ],
+        "templates": dashboard_templates.listed(access),
         **editor_choices(access),
     }
+
+
+def starting_widgets(access, body):
+    """The widgets a new dashboard starts with: a template's, a copy of another dashboard's, or none."""
+    template, source = body.get("template"), body.get("copy_of")
+    if template and source:
+        raise invalid(None, "Start from a template or from a copy of a dashboard, not both.")
+    if template:
+        return dashboard_templates.widgets_of(access, template)
+    if not source:
+        return []
+    try:
+        source_id = uuid.UUID(str(source))
+    except ValueError:
+        raise invalid("copy_of", "Copy of: the id of a dashboard you see.") from None
+    copied = dashboard_of(access, source_id)
+    return [(w.kind, w.title, w.config, w.width, w.height) for w in copied.widgets.order_by("position", "created_at")]
 
 
 def add_dashboard(access, body):
     as_object(body)
     if Dashboard.objects.filter(workspace=access.workspace, owner=access.user).count() >= MAX_DASHBOARDS:
         raise invalid(None, f"You have {MAX_DASHBOARDS} dashboards: delete one first.")
-    dashboard = Dashboard.objects.create(
-        workspace=access.workspace,
-        owner=access.user,
-        name=dashboard_name(access, body),
-        description=a_text(body, "description", "What the dashboard is for", DESCRIPTION_LIMIT),
-        sharing=sharing_of(body),
-    )
+    name = dashboard_name(access, body)
+    description = a_text(body, "description", "What the dashboard is for", DESCRIPTION_LIMIT)
+    sharing = sharing_of(body)
+    rows = starting_widgets(access, body)
+    with transaction.atomic():
+        dashboard = Dashboard.objects.create(
+            workspace=access.workspace, owner=access.user, name=name, description=description, sharing=sharing
+        )
+        Widget.objects.bulk_create(
+            Widget(
+                workspace=access.workspace,
+                dashboard=dashboard,
+                kind=kind,
+                title=title,
+                config=config,
+                position=position,
+                width=width,
+                height=height,
+            )
+            for position, (kind, title, config, width, height) in enumerate(rows)
+        )
     return {"dashboard": dashboard_dict(access, dashboard, with_widgets=True)}
 
 
@@ -310,7 +347,8 @@ def widget_data(access, dashboard_id, widget_id):
 
 # ---- the endpoints ----------------------------------------------------------------------------------
 class DashboardList(WorkspaceEndpoint):
-    """GET, POST /api/teamos/workspaces/<slug>/dashboards/: the dashboards the caller sees, and a new one."""
+    """GET, POST /api/teamos/workspaces/<slug>/dashboards/: the dashboards the caller sees (and the templates),
+    and a new one: empty, from a template ("template") or a copy of one they see ("copy_of")."""
 
     def get(self, request, slug):
         return Response(list_dashboards(self.access), status=status.HTTP_200_OK)

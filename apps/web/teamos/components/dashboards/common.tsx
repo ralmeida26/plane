@@ -19,9 +19,12 @@ import type {
   TTeamosDashboardInput,
   TTeamosSharing,
   TTeamosWidget,
+  TTeamosWidgetConfig,
   TTeamosWidgetFilters,
   TTeamosWidgetInput,
+  TTeamosWidgetKind,
 } from "@/teamos/types";
+import { BarView, CountView, LeaderboardView, LineView, ListView, TableView } from "./widget-views";
 
 /** A widget's width, in twelfths of the dashboard, and its height, in rows, in words. */
 export const WIDTH_WORDS: Record<number, string> = {
@@ -47,6 +50,10 @@ const BLANK_FILTERS: TTeamosWidgetFilters = {
   overdue: false,
 };
 
+/** A kind's options at their defaults. */
+const defaultsOf = (kind: TTeamosWidgetKind | undefined): Record<string, unknown> =>
+  Object.fromEntries((kind?.options ?? []).map((option) => [option.key, option.default]));
+
 const toggled = (list: string[], item: string, on: boolean) =>
   on ? [...list.filter((x) => x !== item), item] : list.filter((x) => x !== item);
 
@@ -67,8 +74,6 @@ export function describeFilters(config: TTeamosWidgetFilters, choices: TTeamosDa
   } else parts.push("in all your projects");
   return parts.join(" · ");
 }
-
-const numbers = new Intl.NumberFormat();
 
 /** A widget's body: what it counts for the person looking, read when it is shown. */
 export function WidgetBody({
@@ -96,10 +101,13 @@ export function WidgetBody({
       ) : !data ? (
         <p className="text-body-sm-regular text-tertiary">Counting…</p>
       ) : (
-        <div className="flex flex-col gap-1">
-          <p className="text-h3-semibold text-primary" aria-label={`${widget.title}: ${data.value}`}>
-            {numbers.format(data.value)}
-          </p>
+        <div className="flex min-h-0 flex-1 flex-col gap-1">
+          {data.kind === "count" && <CountView title={widget.title} data={data} />}
+          {data.kind === "bar" && <BarView title={widget.title} data={data} />}
+          {data.kind === "line" && <LineView title={widget.title} data={data} />}
+          {data.kind === "table" && <TableView title={widget.title} data={data} workspaceSlug={workspaceSlug} />}
+          {data.kind === "list" && <ListView title={widget.title} data={data} workspaceSlug={workspaceSlug} />}
+          {data.kind === "leaderboard" && <LeaderboardView title={widget.title} data={data} />}
           {data.note && <p className="text-body-xs-regular text-secondary">{data.note}</p>}
           {!data.note && data.hidden_projects > 0 && (
             <p className="text-body-xs-regular text-secondary">
@@ -117,30 +125,58 @@ export function WidgetBody({
   );
 }
 
-/** "New dashboard" and "Edit the dashboard": its name, what it is for, and who sees it. */
+/** Where a new dashboard may start: empty ("empty"), a template ("template:<id>") or a copy ("copy:<id>"), with
+ * the name it suggests. */
+export type TDashboardStart = { id: string; label: string; description?: string; name?: string };
+
+/** The start's part of a new dashboard's POST. */
+const startInput = (start: string): TTeamosDashboardInput =>
+  start.startsWith("template:")
+    ? { template: start.slice("template:".length) }
+    : start.startsWith("copy:")
+      ? { copy_of: start.slice("copy:".length) }
+      : {};
+
+/** "New dashboard", "Make a copy" and "Edit the dashboard": where a new one starts, its name, what it is for, and
+ * who sees it. */
 export function DashboardDialog({
   open,
   dashboard,
   choices,
+  starts = [],
+  start: firstStart = "empty",
   onClose,
   save,
 }: {
   open: boolean;
   dashboard: TTeamosDashboard | null;
   choices: TTeamosDashboardChoices;
+  starts?: TDashboardStart[];
+  start?: string;
   onClose: () => void;
   save: (input: TTeamosDashboardInput) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [sharing, setSharing] = useState<TTeamosSharing>("private");
+  const [start, setStart] = useState("empty");
   useEffect(() => {
     if (!open) return;
-    setName(dashboard?.name ?? "");
+    setName(dashboard?.name ?? starts.find((s) => s.id === firstStart)?.name ?? "");
     setDescription(dashboard?.description ?? "");
     setSharing(dashboard?.sharing ?? "private");
-  }, [open, dashboard]);
+    setStart(firstStart);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the starts are read when the dialog opens
+  }, [open, dashboard, firstStart]);
   const owns = !dashboard || dashboard.mine;
+  const picked = starts.find((s) => s.id === start);
+  const pick = (value: string) => {
+    const before = starts.find((s) => s.id === start);
+    const next = starts.find((s) => s.id === value);
+    // A name the person typed stays; one the last start suggested follows the new one.
+    if (!name.trim() || name === before?.name) setName(next?.name ?? "");
+    setStart(value);
+  };
   return (
     <StructureDialog
       open={open}
@@ -152,9 +188,24 @@ export function DashboardDialog({
           name,
           description: description.trim() || null,
           ...(owns && (!dashboard || sharing !== dashboard.sharing) ? { sharing } : {}),
+          ...(dashboard ? {} : startInput(start)),
         })
       }
     >
+      {!dashboard && starts.length > 1 && (
+        <SelectField<string>
+          label="Start from"
+          width="fit"
+          size="md"
+          value={start}
+          description={picked?.description}
+          onValueChange={(value) => pick(value ?? "empty")}
+          options={starts.map((s) => ({ value: s.id, label: s.label }))}
+        />
+      )}
+      {!dashboard && starts.length === 1 && picked?.description && (
+        <p className="text-body-sm-regular text-secondary">{picked.description}</p>
+      )}
       <InputField
         size="lg"
         orientation="vertical"
@@ -189,7 +240,7 @@ export function DashboardDialog({
   );
 }
 
-type TWidgetForm = { kind: string; title: string; width: number; height: number; config: TTeamosWidgetFilters };
+type TWidgetForm = { kind: string; title: string; width: number; height: number; config: TTeamosWidgetConfig };
 
 /** "Add a widget" and "Edit": its kind (when added), title, filters and size. */
 export function WidgetDialog({
@@ -211,7 +262,7 @@ export function WidgetDialog({
     title: "",
     width: first?.width ?? 3,
     height: first?.height ?? 1,
-    config: BLANK_FILTERS,
+    config: Object.assign({}, BLANK_FILTERS, defaultsOf(first)),
   });
   useEffect(() => {
     if (!open) return;
@@ -223,12 +274,12 @@ export function WidgetDialog({
             title: "",
             width: first?.width ?? 3,
             height: first?.height ?? 1,
-            config: BLANK_FILTERS,
+            config: Object.assign({}, BLANK_FILTERS, defaultsOf(first)),
           }
     );
   }, [open, widget, first]);
   const config = form.config;
-  const setConfig = (change: Partial<TTeamosWidgetFilters>) =>
+  const setConfig = (change: Partial<TTeamosWidgetConfig>) =>
     setForm((f) => ({ ...f, config: { ...f.config, ...change } }));
   const kind = choices.kinds.find((k) => k.kind === form.kind);
 
@@ -257,7 +308,14 @@ export function WidgetDialog({
           description={kind?.description}
           onValueChange={(value) => {
             const picked = choices.kinds.find((k) => k.kind === value);
-            if (picked) setForm((f) => ({ ...f, kind: picked.kind, width: picked.width, height: picked.height }));
+            if (picked)
+              setForm((f) => ({
+                ...f,
+                kind: picked.kind,
+                width: picked.width,
+                height: picked.height,
+                config: Object.assign({}, f.config, defaultsOf(picked)),
+              }));
           }}
           options={choices.kinds.map((k) => ({ value: k.kind, label: k.label }))}
         />
@@ -270,79 +328,111 @@ export function WidgetDialog({
         value={form.title}
         onChange={(event) => setForm((f) => ({ ...f, title: event.target.value }))}
       />
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-body-sm-medium text-primary">Projects</legend>
-        <p className="text-body-xs-regular text-tertiary">
-          None chosen: every project of whoever is looking. A project someone is not in counts nothing for them.
-        </p>
-        {choices.projects.length === 0 && (
-          <p className="text-body-sm-regular text-secondary">You are not a member of any project yet.</p>
-        )}
-        {choices.projects.map((p) => (
+      {(kind?.options ?? []).map((option) =>
+        typeof option.default === "boolean" ? (
           <CheckboxField
-            key={p.id}
+            key={option.key}
             size="md"
-            label={`${p.name} (${p.identifier})`}
-            checked={config.projects.includes(p.id)}
-            onCheckedChange={(on) => setConfig({ projects: toggled(config.projects, p.id, on === true) })}
+            label={option.label}
+            description={option.hint || undefined}
+            checked={config[option.key] === true}
+            onCheckedChange={(on) => setConfig({ [option.key]: on === true })}
           />
-        ))}
-      </fieldset>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-body-sm-medium text-primary">States</legend>
-        <p className="text-body-xs-regular text-tertiary">None chosen: every state.</p>
-        <div className="flex flex-wrap gap-x-4 gap-y-2">
-          {choices.state_groups.map((g) => (
-            <CheckboxField
-              key={g}
+        ) : (
+          <SelectField<string>
+            key={option.key}
+            label={option.label}
+            width="fit"
+            size="md"
+            description={option.hint || undefined}
+            value={String(config[option.key] ?? option.default)}
+            onValueChange={(value) =>
+              setConfig({ [option.key]: option.choices.find((c) => String(c.id) === value)?.id ?? option.default })
+            }
+            options={option.choices.map((c) => ({ value: String(c.id), label: c.label }))}
+          />
+        )
+      )}
+      {kind?.filters !== false && (
+        <>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-body-sm-medium text-primary">Projects</legend>
+            <p className="text-body-xs-regular text-tertiary">
+              None chosen: every project of whoever is looking. A project someone is not in counts nothing for them.
+            </p>
+            {choices.projects.length === 0 && (
+              <p className="text-body-sm-regular text-secondary">You are not a member of any project yet.</p>
+            )}
+            {choices.projects.map((p) => (
+              <CheckboxField
+                key={p.id}
+                size="md"
+                label={`${p.name} (${p.identifier})`}
+                checked={config.projects.includes(p.id)}
+                onCheckedChange={(on) => setConfig({ projects: toggled(config.projects, p.id, on === true) })}
+              />
+            ))}
+          </fieldset>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-body-sm-medium text-primary">States</legend>
+            <p className="text-body-xs-regular text-tertiary">None chosen: every state.</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              {choices.state_groups.map((g) => (
+                <CheckboxField
+                  key={g}
+                  size="md"
+                  label={GROUP_LABELS[g] ?? g}
+                  checked={config.state_groups.includes(g)}
+                  onCheckedChange={(on) => setConfig({ state_groups: toggled(config.state_groups, g, on === true) })}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-body-sm-medium text-primary">Priorities</legend>
+            <p className="text-body-xs-regular text-tertiary">None chosen: every priority.</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2">
+              {choices.priorities.map((p) => (
+                <CheckboxField
+                  key={p}
+                  size="md"
+                  label={PRIORITY_LABELS[p] ?? p}
+                  checked={config.priorities.includes(p)}
+                  onCheckedChange={(on) => setConfig({ priorities: toggled(config.priorities, p, on === true) })}
+                />
+              ))}
+            </div>
+          </fieldset>
+          <div className="flex flex-wrap gap-4">
+            <SelectField<string>
+              label="Created"
+              width="fit"
               size="md"
-              label={GROUP_LABELS[g] ?? g}
-              checked={config.state_groups.includes(g)}
-              onCheckedChange={(on) => setConfig({ state_groups: toggled(config.state_groups, g, on === true) })}
+              description={kind?.kind === "line" ? "The chart runs over this period." : undefined}
+              value={config.period}
+              onValueChange={(value) => setConfig({ period: value ?? "all" })}
+              options={choices.periods.map((p) => ({ value: p.id, label: p.label }))}
             />
-          ))}
-        </div>
-      </fieldset>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-body-sm-medium text-primary">Priorities</legend>
-        <p className="text-body-xs-regular text-tertiary">None chosen: every priority.</p>
-        <div className="flex flex-wrap gap-x-4 gap-y-2">
-          {choices.priorities.map((p) => (
-            <CheckboxField
-              key={p}
+            <SelectField<string>
+              label="Assignee"
+              width="fit"
               size="md"
-              label={PRIORITY_LABELS[p] ?? p}
-              checked={config.priorities.includes(p)}
-              onCheckedChange={(on) => setConfig({ priorities: toggled(config.priorities, p, on === true) })}
+              value={config.assignee}
+              onValueChange={(value) =>
+                setConfig({ assignee: (value ?? "anyone") as TTeamosWidgetFilters["assignee"] })
+              }
+              options={choices.assignees.map((a) => ({ value: a.id, label: a.label }))}
             />
-          ))}
-        </div>
-      </fieldset>
-      <div className="flex flex-wrap gap-4">
-        <SelectField<string>
-          label="Created"
-          width="fit"
-          size="md"
-          value={config.period}
-          onValueChange={(value) => setConfig({ period: value ?? "all" })}
-          options={choices.periods.map((p) => ({ value: p.id, label: p.label }))}
-        />
-        <SelectField<string>
-          label="Assignee"
-          width="fit"
-          size="md"
-          value={config.assignee}
-          onValueChange={(value) => setConfig({ assignee: (value ?? "anyone") as TTeamosWidgetFilters["assignee"] })}
-          options={choices.assignees.map((a) => ({ value: a.id, label: a.label }))}
-        />
-      </div>
-      <CheckboxField
-        size="md"
-        label="Overdue only"
-        description="Due before today, and not done or cancelled."
-        checked={config.overdue}
-        onCheckedChange={(on) => setConfig({ overdue: on === true })}
-      />
+          </div>
+          <CheckboxField
+            size="md"
+            label="Overdue only"
+            description="Due before today, and not done or cancelled."
+            checked={config.overdue}
+            onCheckedChange={(on) => setConfig({ overdue: on === true })}
+          />
+        </>
+      )}
       <div className="flex flex-wrap gap-4">
         <SelectField<string>
           label="Width"

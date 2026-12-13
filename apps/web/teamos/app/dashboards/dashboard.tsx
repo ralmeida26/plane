@@ -54,6 +54,7 @@ export default function DashboardPage() {
   const key = slug && id ? `TEAMOS_DASHBOARD_${slug}_${id}` : null;
   const { data, error } = useSWR<TTeamosDashboardDetail>(key, () => dashboardsService.detail(slug, id));
   const [editing, setEditing] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [widget, setWidget] = useState<TTeamosWidget | "new" | null>(null);
   const [removing, setRemoving] = useState<TTeamosWidget | null>(null);
@@ -112,37 +113,50 @@ export default function DashboardPage() {
                   {dashboard.sharing === "workspace" ? SHARING_NOTE.workspace : SHARING_NOTE.private}
                 </p>
               </div>
-              {dashboard.can_edit && !layout && (
+              {!layout && (
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="primary"
-                    size="md"
-                    stretch="auto"
-                    label="Add a widget"
-                    onClick={() => setWidget("new")}
-                  />
-                  {widgets.length > 1 && (
-                    <Button
-                      variant="secondary"
-                      size="md"
-                      stretch="auto"
-                      label="Arrange"
-                      onClick={() => setLayout(widgets.map((w) => ({ id: w.id, width: w.width, height: w.height })))}
-                    />
+                  {dashboard.can_edit && (
+                    <>
+                      <Button
+                        variant="primary"
+                        size="md"
+                        stretch="auto"
+                        label="Add a widget"
+                        onClick={() => setWidget("new")}
+                      />
+                      {widgets.length > 1 && (
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          stretch="auto"
+                          label="Arrange"
+                          onClick={() =>
+                            setLayout(widgets.map((w) => ({ id: w.id, width: w.width, height: w.height })))
+                          }
+                        />
+                      )}
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        stretch="auto"
+                        label="Edit the dashboard"
+                        onClick={() => setEditing(true)}
+                      />
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        stretch="auto"
+                        label="Delete the dashboard"
+                        onClick={() => setDeleting(true)}
+                      />
+                    </>
                   )}
                   <Button
                     variant="secondary"
                     size="md"
                     stretch="auto"
-                    label="Edit the dashboard"
-                    onClick={() => setEditing(true)}
-                  />
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    stretch="auto"
-                    label="Delete the dashboard"
-                    onClick={() => setDeleting(true)}
+                    label="Make a copy"
+                    onClick={() => setCopying(true)}
                   />
                 </div>
               )}
@@ -267,6 +281,28 @@ export default function DashboardPage() {
                 await dashboardsService.change(slug, id, input);
                 setToast({ type: "success", title: "Saved the dashboard" });
                 await reload();
+              }}
+            />
+            <DashboardDialog
+              open={copying}
+              dashboard={null}
+              choices={data}
+              starts={[
+                {
+                  id: `copy:${dashboard.id}`,
+                  label: `A copy of "${dashboard.name}"`,
+                  name: `Copy of ${dashboard.name}`,
+                  description: `A dashboard of your own with a copy of each of its ${widgets.length} widgets, which you then change as you like. This one stays as it is.`,
+                },
+              ]}
+              start={`copy:${dashboard.id}`}
+              onClose={() => setCopying(false)}
+              save={async (input) => {
+                const answer = await dashboardsService.add(slug, input);
+                setToast({ type: "success", title: `Made the dashboard "${answer.dashboard.name}"` });
+                await mutate(`TEAMOS_DASHBOARDS_${slug}`);
+                setCopying(false);
+                router.push(`/${slug}/teamos/dashboards/${answer.dashboard.id}/`);
               }}
             />
             <WidgetDialog

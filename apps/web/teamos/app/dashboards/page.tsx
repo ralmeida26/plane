@@ -59,9 +59,9 @@ export default function DashboardsPage() {
           <div className="flex max-w-2xl flex-col gap-2">
             <h1 className="text-h4-semibold text-primary">Dashboards</h1>
             <p className="text-body-sm-regular text-secondary">
-              Dashboards made of widgets, each counting work items from Plane as they are now. Make your own, keep it to
-              yourself or share it with the workspace: everyone who opens a dashboard sees the figures of the projects
-              they are in, and nothing else.
+              Dashboards made of widgets, each counting work items from Plane as they are now. Make your own, empty,
+              from a template or as a copy of one you see; keep it to yourself or share it with the workspace: everyone
+              who opens a dashboard sees the figures of the projects they are in, and nothing else.
             </p>
           </div>
           {data && (
@@ -92,6 +92,21 @@ export default function DashboardsPage() {
               open={adding}
               dashboard={null}
               choices={data}
+              starts={[
+                { id: "empty", label: "Nothing: an empty dashboard" },
+                ...data.templates.map((t) => ({
+                  id: `template:${t.id}`,
+                  label: `The template "${t.name}"`,
+                  name: t.name,
+                  description: `${t.description} (${plural(t.widget_count, "widget")}, which you then change as you like.)`,
+                })),
+                ...data.dashboards.map((d) => ({
+                  id: `copy:${d.id}`,
+                  label: `A copy of "${d.name}"`,
+                  name: `Copy of ${d.name}`,
+                  description: `A copy of each of its ${plural(d.widget_count, "widget")}. "${d.name}" stays as it is.`,
+                })),
+              ]}
               onClose={() => setAdding(false)}
               save={async (input) => {
                 const answer = await dashboardsService.add(slug, input);
