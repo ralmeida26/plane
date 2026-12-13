@@ -19,6 +19,8 @@ import { SelectField } from "@makeplane/propel/components/select-field";
 import { TextAreaField } from "@makeplane/propel/components/text-area-field";
 import { setToast } from "@plane/blocks/toast";
 import { renderFormattedDate } from "@plane/utils";
+import { FieldsEditor, fieldRowsOf, fieldsInput } from "@/teamos/components/fields-editor";
+import type { TFieldRow } from "@/teamos/components/fields-editor";
 import { PageError } from "@/teamos/components/page-error";
 import { RowActions, StructureDialog, StructureTable, cell } from "@/teamos/components/structure/common";
 import { toTeamosError } from "@/teamos/services/api.service";
@@ -78,17 +80,6 @@ export function textToDescription(text: string): string | null {
 }
 
 // ---- the editor's form ----------------------------------------------------------------------------------
-type TFieldRow = {
-  /** Keeps the row's place in the list while rows move. */
-  uid: string;
-  /** One of the workspace's fields, or none for a new one. */
-  fieldId: string | null;
-  label: string;
-  type: string;
-  options: string;
-  required: boolean;
-};
-
 type TAssign = "anyone" | "people" | "role";
 
 type TForm = {
@@ -137,14 +128,7 @@ function formOf(template: TTeamosTemplate): TForm {
     assigneeIds: template.assignee_ids,
     roleId: template.assignee_role_ids[0] ?? NONE,
     assigneeRequired: template.assignee_required,
-    fields: template.fields.map((field) => ({
-      uid: rowId(),
-      fieldId: field.field_id,
-      label: field.label,
-      type: field.type,
-      options: field.options.map((option) => option.label).join(", "),
-      required: field.required,
-    })),
+    fields: fieldRowsOf(template.fields),
   };
 }
 
@@ -161,26 +145,9 @@ function inputOf(form: TForm): TTeamosTemplateInput {
     assignee_ids: form.assign === "people" ? form.assigneeIds : [],
     assignee_required: form.assigneeRequired,
     assignee_role_ids: form.assign === "role" && form.roleId !== NONE ? [form.roleId] : [],
-    fields: form.fields.map((row) =>
-      row.fieldId
-        ? {
-            field_id: row.fieldId,
-            required: row.required,
-            options: row.type === "choice" ? splitOptions(row.options) : undefined,
-          }
-        : { label: row.label, type: row.type, options: splitOptions(row.options), required: row.required }
-    ),
+    fields: fieldsInput(form.fields),
   };
 }
-
-const splitOptions = (text: string) =>
-  text
-    .split(",")
-    .map((option) => option.trim())
-    .filter(Boolean);
-
-let rows = 0;
-const rowId = () => `row-${(rows += 1)}`;
 
 const toggle = (list: string[], id: string, on: boolean) => (on ? [...list, id] : list.filter((x) => x !== id));
 
@@ -203,16 +170,7 @@ function TemplateDialog({
     setForm(template && template !== "new" ? formOf(template) : BLANK);
   }
   const set = (change: Partial<TForm>) => setForm((current) => ({ ...current, ...change }));
-  const setField = (index: number, change: Partial<TFieldRow>) =>
-    set({ fields: form.fields.map((row, i) => (i === index ? { ...row, ...change } : row)) });
-  const move = (index: number, by: -1 | 1) => {
-    const fields = [...form.fields];
-    [fields[index], fields[index + by]] = [fields[index + by], fields[index]];
-    set({ fields });
-  };
   const { options, field_types: fieldTypes } = data;
-  const used = new Set(form.fields.map((row) => row.fieldId).filter(Boolean));
-  const unused = options.fields.filter((field) => !used.has(field.id));
   const role = options.roles.find((r) => r.id === form.roleId);
   const keys = form.fields.map((row) => options.fields.find((f) => f.id === row.fieldId)?.key).filter(Boolean);
 
@@ -250,135 +208,15 @@ function TemplateDialog({
         onCheckedChange={(checked) => set({ isDefault: checked })}
       />
 
-      <fieldset className="flex flex-col gap-3">
-        <legend className="text-body-sm-medium text-primary">Fields the work item asks for</legend>
-        {form.fields.length === 0 && (
-          <p className="text-body-sm-regular text-tertiary">
-            No fields: the template only fills the title, description and properties.
-          </p>
-        )}
-        {form.fields.map((row, index) => (
-          <div key={row.uid} className="flex flex-wrap items-end gap-2">
-            <div className="min-w-40 flex-1">
-              <InputField
-                size="md"
-                orientation="vertical"
-                name={`field-${index}`}
-                label={`Field ${index + 1}`}
-                placeholder="Workshop name"
-                value={row.label}
-                disabled={Boolean(row.fieldId)}
-                onChange={(event) => setField(index, { label: event.target.value })}
-              />
-            </div>
-            <div className="w-32">
-              <SelectField<string>
-                label="Type"
-                size="md"
-                value={row.type}
-                disabled={Boolean(row.fieldId)}
-                onValueChange={(value) => setField(index, { type: value ?? "text" })}
-                options={Object.entries(fieldTypes).map(([value, label]) => ({ value, label }))}
-              />
-            </div>
-            {row.type === "choice" && (
-              <div className="min-w-40 flex-1">
-                <InputField
-                  size="md"
-                  orientation="vertical"
-                  name={`options-${index}`}
-                  label="Options (comma between)"
-                  placeholder="Motor, Property"
-                  value={row.options}
-                  onChange={(event) => setField(index, { options: event.target.value })}
-                />
-              </div>
-            )}
-            <CheckboxField
-              size="md"
-              label="Required"
-              checked={row.required}
-              onCheckedChange={(checked) => setField(index, { required: checked })}
-            />
-            <RowActions>
-              <Button
-                variant="ghost"
-                size="sm"
-                stretch="auto"
-                label="Up"
-                aria-label={`Move field ${index + 1} up`}
-                disabled={index === 0}
-                onClick={() => move(index, -1)}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                stretch="auto"
-                label="Down"
-                aria-label={`Move field ${index + 1} down`}
-                disabled={index === form.fields.length - 1}
-                onClick={() => move(index, 1)}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                stretch="auto"
-                label="Remove"
-                aria-label={`Remove field ${index + 1}`}
-                onClick={() => set({ fields: form.fields.filter((_, i) => i !== index) })}
-              />
-            </RowActions>
-          </div>
-        ))}
-        <div className="flex flex-wrap items-end gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            stretch="auto"
-            label="Add a field"
-            onClick={() =>
-              set({
-                fields: [
-                  ...form.fields,
-                  { uid: rowId(), fieldId: null, label: "", type: "text", options: "", required: false },
-                ],
-              })
-            }
-          />
-          {unused.length > 0 && (
-            <div className="w-64">
-              <SelectField<string>
-                label="Use a field of this workspace"
-                size="md"
-                placeholder="Choose a field"
-                value={null}
-                onValueChange={(value) => {
-                  const field = unused.find((f) => f.id === value);
-                  if (!field) return;
-                  set({
-                    fields: [
-                      ...form.fields,
-                      {
-                        uid: rowId(),
-                        fieldId: field.id,
-                        label: field.label,
-                        type: field.type,
-                        options: field.options.map((option) => option.label).join(", "),
-                        required: false,
-                      },
-                    ],
-                  });
-                }}
-                options={unused.map((field) => ({ value: field.id, label: field.label }))}
-              />
-            </div>
-          )}
-        </div>
-        <p className="text-body-xs-regular text-tertiary">
-          A field belongs to the workspace: another template that names a field with the same name uses the same one,
-          with its options.
-        </p>
-      </fieldset>
+      <FieldsEditor
+        legend="Fields the work item asks for"
+        empty="No fields: the template only fills the title, description and properties."
+        note="A field belongs to the workspace: another template that names a field with the same name uses the same one, with its options."
+        value={form.fields}
+        onChange={(fields) => set({ fields })}
+        workspaceFields={options.fields}
+        fieldTypes={fieldTypes}
+      />
 
       <InputField
         size="lg"

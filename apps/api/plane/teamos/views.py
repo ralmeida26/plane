@@ -49,18 +49,15 @@ class MyAccessEndpoint(WorkspaceEndpoint):
 
 
 class AuditEndpoint(WorkspaceEndpoint):
-    """GET /api/teamos/workspaces/<slug>/audit/: the audit trail, newest first, for whoever may edit
-    the org chart, and for the instance admin (the Structure page's Logs). Query: area, entity, from, to, q,
-    before, limit (audit.entries)."""
+    """GET /api/teamos/workspaces/<slug>/audit/: the audit trail, newest first, for whoever may manage the
+    company set-up, and for the instance admin (the Structure page's Logs): our own rows with Plane's history
+    of the Tasks project (area "tickets"). Query: area, entity, from, to, q, before, limit (audit.trail)."""
 
     def get(self, request, slug):
         if not self.access.edits_chart:
             self.access.require("can_edit_chart")
-        rows, next_before = audit.entries(self.access.workspace, request.query_params)
-        return Response(
-            {"entries": [audit.as_dict(row) for row in rows], "next_before": next_before},
-            status=status.HTTP_200_OK,
-        )
+        entries, next_before = audit.trail(self.access.workspace, request.query_params)
+        return Response({"entries": entries, "next_before": next_before}, status=status.HTTP_200_OK)
 
 
 class InvitationsEndpoint(WorkspaceEndpoint):
