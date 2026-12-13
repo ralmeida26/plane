@@ -23,6 +23,7 @@ from .work_item_templates import TemplateDetail, TemplateList
 from .views import (
     AuditEndpoint,
     InstanceAdminsEndpoint,
+    MemberReactivate,
     InvitationList,
     InvitationResend,
     MyAccessEndpoint,
@@ -54,9 +55,14 @@ urlpatterns = [
     path("workspaces/<str:slug>/audit/", AuditEndpoint.as_view(), name="teamos-audit"),
     # The workspace's own settings, each change audited (workspace_settings.py).
     path("workspaces/<str:slug>/settings/", SettingsEndpoint.as_view(), name="teamos-settings"),
-    # Plane's Members settings: whose place is locked (members.py), when each invitation expires and
+    # Plane's Members settings: whose place is locked and reactivating (members.py), when each invitation expires and
     # "Resend invite" (invitations.py).
     path("workspaces/<str:slug>/instance-admins/", InstanceAdminsEndpoint.as_view(), name="teamos-instance-admins"),
+    path(
+        "workspaces/<str:slug>/members/<uuid:user_id>/reactivate/",
+        MemberReactivate.as_view(),
+        name="teamos-member-reactivate",
+    ),
     path("workspaces/<str:slug>/invitations/", InvitationList.as_view(), name="teamos-invitations"),
     path(
         "workspaces/<str:slug>/invitations/<uuid:invitation_id>/resend/",

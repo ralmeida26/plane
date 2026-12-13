@@ -119,6 +119,8 @@ class WorkSpaceMemberViewSet(BaseViewSet):
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
         role = serializer.validated_data["role"]
+        if refusal := teamos_members.refuse_admin_role_change(request.user, workspace_member, role):  # TEAMOS: admins
+            return refusal  # TEAMOS: 403, with the reason
 
         # A guest can't hold any other project role, so demoting downgrades every project membership.
         is_guest = role == ROLE.GUEST.value
@@ -148,6 +150,8 @@ class WorkSpaceMemberViewSet(BaseViewSet):
             workspace__slug=slug, pk=pk, member__is_bot=False, is_active=True
         )
         if refusal := teamos_members.refuse_removal(workspace_member):  # TEAMOS: the instance admin stays
+            return refusal  # TEAMOS: 403, with the reason
+        if refusal := teamos_members.refuse_admin_removal(request.user, workspace_member):  # TEAMOS: super user
             return refusal  # TEAMOS: 403, with the reason
 
         # check requesting user role

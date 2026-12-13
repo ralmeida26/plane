@@ -337,7 +337,10 @@ export type TTeamosResentInvitation = {
 };
 
 /** GET …/instance-admins/: the members who are instance admins, whose place in the workspace is locked. */
-export type TTeamosInstanceAdmins = { user_ids: string[] };
+export type TTeamosInstanceAdmins = { user_ids: string[]; is_super_user?: boolean };
+
+/** A member brought back by Reactivate (apps/api/plane/teamos/members.py). */
+export type TTeamosReactivated = { id: string; member_id: string; role: number; is_active: boolean };
 
 /** A field a work item template asks for: one of the workspace's fields, required or not. */
 export type TTeamosTemplateField = {
