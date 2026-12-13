@@ -36,6 +36,8 @@ export const teamosRoutes: RouteConfigEntry[] = [
           route(":workspaceSlug/teamos/structure", `${OURS}/structure/page.tsx`),
           route(":workspaceSlug/teamos/tasks", `${OURS}/tasks/page.tsx`),
           route(":workspaceSlug/teamos/notifications", `${OURS}/notifications/page.tsx`),
+          route(":workspaceSlug/teamos/dashboards", `${OURS}/dashboards/page.tsx`),
+          route(":workspaceSlug/teamos/dashboards/:dashboardId", `${OURS}/dashboards/dashboard.tsx`),
           route(":workspaceSlug/teamos/admin", `${OURS}/admin/page.tsx`),
         ]),
       ]),

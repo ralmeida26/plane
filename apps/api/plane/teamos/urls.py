@@ -12,6 +12,7 @@ from .tasks_project import TasksProjectEndpoint
 from .tickets import BulkReassign, FilterDetail, FilterList, SearchEndpoint
 from .task_board import TaskComments, TaskDetail, TaskList, TaskMeta, TaskRelease, TaskRestore, TaskTake
 from .admin import AdminSetup
+from .dashboards import DashboardDetail, DashboardList, WidgetData, WidgetDetail, WidgetList
 from .notify import NotificationPrefs, Notifications, NotificationsRead
 from .task_rules import RunRules
 from . import task_notices  # noqa: F401  (its jobs join "Run the rules now" in this process too)
@@ -129,6 +130,23 @@ urlpatterns = [
     path("workspaces/<str:slug>/notifications/read/", NotificationsRead.as_view(), name="teamos-notifications-read"),
     path("workspaces/<str:slug>/notifications/prefs/", NotificationPrefs.as_view(), name="teamos-notification-prefs"),
     # Ticket search and saved filters (tickets.py)
+    path("workspaces/<str:slug>/dashboards/", DashboardList.as_view(), name="teamos-dashboards"),
+    path("workspaces/<str:slug>/dashboards/<uuid:dashboard_id>/", DashboardDetail.as_view(), name="teamos-dashboard"),
+    path(
+        "workspaces/<str:slug>/dashboards/<uuid:dashboard_id>/widgets/",
+        WidgetList.as_view(),
+        name="teamos-dashboard-widgets",
+    ),
+    path(
+        "workspaces/<str:slug>/dashboards/<uuid:dashboard_id>/widgets/<uuid:widget_id>/",
+        WidgetDetail.as_view(),
+        name="teamos-dashboard-widget",
+    ),
+    path(
+        "workspaces/<str:slug>/dashboards/<uuid:dashboard_id>/widgets/<uuid:widget_id>/data/",
+        WidgetData.as_view(),
+        name="teamos-dashboard-widget-data",
+    ),
     path("workspaces/<str:slug>/search/", SearchEndpoint.as_view(), name="teamos-search"),
     path("workspaces/<str:slug>/filters/", FilterList.as_view(), name="teamos-filters"),
     path("workspaces/<str:slug>/filters/<uuid:filter_id>/", FilterDetail.as_view(), name="teamos-filter"),

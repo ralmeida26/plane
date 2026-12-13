@@ -813,3 +813,92 @@ export type TTeamosWorkspaceSettings = {
 
 /** PATCH …/settings/: the settings, and the keys it saved. */
 export type TTeamosWorkspaceSettingsSaved = TTeamosWorkspaceSettings & { changed: string[] };
+
+/** Who sees a dashboard: only its owner, or every member of the workspace (dashboards.py). */
+export type TTeamosSharing = "private" | "workspace";
+
+/** The filters every widget that counts work items takes (widgets.py, clean_filters). */
+export type TTeamosWidgetFilters = {
+  projects: string[];
+  state_groups: string[];
+  priorities: string[];
+  period: string;
+  assignee: "anyone" | "me" | "nobody";
+  overdue: boolean;
+};
+
+/** A widget of a dashboard, its settings and its place. */
+export type TTeamosWidget = {
+  id: string;
+  kind: string;
+  kind_label: string;
+  title: string;
+  config: TTeamosWidgetFilters;
+  position: number;
+  width: number;
+  height: number;
+  updated_at: string;
+};
+
+/** A dashboard as the list gives it; GET of one adds its widgets. */
+export type TTeamosDashboard = {
+  id: string;
+  name: string;
+  description: string;
+  sharing: TTeamosSharing;
+  owner: { id: string; name: string } | null;
+  mine: boolean;
+  can_edit: boolean;
+  widget_count: number;
+  created_at: string;
+  updated_at: string;
+  widgets?: TTeamosWidget[];
+};
+
+/** A kind of widget (widgets.KINDS): its name, what it shows, and the size it starts at. */
+export type TTeamosWidgetKind = { kind: string; label: string; description: string; width: number; height: number };
+
+/** What the dashboard and widget editors offer. */
+export type TTeamosDashboardChoices = {
+  kinds: TTeamosWidgetKind[];
+  widths: number[];
+  heights: number[];
+  sharing: { id: TTeamosSharing; label: string }[];
+  projects: { id: string; name: string; identifier: string }[];
+  periods: { id: string; label: string }[];
+  assignees: { id: string; label: string }[];
+  state_groups: string[];
+  priorities: string[];
+};
+
+/** GET …/dashboards/. */
+export type TTeamosDashboards = TTeamosDashboardChoices & { dashboards: TTeamosDashboard[] };
+
+/** GET …/dashboards/<id>/. */
+export type TTeamosDashboardDetail = TTeamosDashboardChoices & { dashboard: TTeamosDashboard };
+
+/** POST or PATCH of a dashboard. */
+export type TTeamosDashboardInput = {
+  name?: string;
+  description?: string | null;
+  sharing?: TTeamosSharing;
+  layout?: { id: string; width: number; height: number }[];
+};
+
+/** POST or PATCH of a widget. */
+export type TTeamosWidgetInput = {
+  kind?: string;
+  title?: string;
+  config?: TTeamosWidgetFilters;
+  width?: number;
+  height?: number;
+};
+
+/** GET …/widgets/<id>/data/: a number widget's figures, counted for the person looking. */
+export type TTeamosWidgetData = {
+  widget: string;
+  kind: string;
+  value: number;
+  hidden_projects: number;
+  note: string | null;
+};

@@ -15,6 +15,7 @@ import { useTeamosPeople } from "@/teamos/hooks/use-teamos";
 const PAGES: Record<string, string> = {
   admin: "Admin",
   chart: "My chart",
+  dashboards: "Dashboards",
   notifications: "Notifications",
   people: "People",
   structure: "Org structure",
