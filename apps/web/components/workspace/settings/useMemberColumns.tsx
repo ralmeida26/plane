@@ -15,6 +15,7 @@ import { AccountTypeColumn, NameColumn } from "@/components/workspace/settings/m
 import { useMember } from "@/hooks/store/use-member";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
 import type { IMemberFilters } from "@/store/member/utils";
+import { TeamosDesignationColumn } from "@/teamos/components/members/designation"; // TEAMOS: the Designation column
 
 export const useMemberColumns = () => {
   // states
@@ -103,6 +104,20 @@ export const useMemberColumns = () => {
       ),
       tdRender: (rowData: RowData) => <AccountTypeColumn rowData={rowData} workspaceSlug={workspaceSlug} />,
     },
+
+    // TEAMOS: begin (each member's designation, their role in the org chart; admins give one here)
+    {
+      key: "Designation",
+      content: "Designation",
+      tdRender: (rowData: RowData) => (
+        <TeamosDesignationColumn
+          workspaceSlug={workspaceSlug?.toString() ?? ""}
+          userId={rowData.member.id}
+          isSuspended={isSuspended(rowData)}
+        />
+      ),
+    },
+    // TEAMOS: end
 
     {
       key: "Authentication",

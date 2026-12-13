@@ -257,13 +257,39 @@ def structure_of(access):
     }
 
 
+def tree_of(rolemap):
+    """The roles as a tree: each role with who holds it and the roles that report to it, tops first.
+    The roles at each step are top level first, then by name."""
+
+    def person(p):
+        return {"id": p["id"], "full_name": p["full_name"]} if p else None
+
+    def node(role, seen):
+        seen = seen | {role["id"]}
+        department = rolemap.departments[role["department_id"]]
+        level = rolemap.levels[role["level_id"]]
+        return {
+            "id": role["id"],
+            "name": role["name"],
+            "department": {"id": department["id"], "name": department["name"]},
+            "level": {"id": level["id"], "name": level["name"], "rank": level["rank"]},
+            "holders": [person(p) for p in rolemap.holders(role["id"])],
+            "acting_person": person(rolemap.active.get(role["acting_person_id"])),
+            "children": [
+                node(child, seen) for child in rolemap.ordered(rolemap.children(role["id"])) if child["id"] not in seen
+            ],
+        }
+
+    return [node(role, frozenset()) for role in rolemap.ordered(rolemap.tops())]
+
+
 # ---- the views --------------------------------------------------------------------------------
 class StructureEndpoint(WorkspaceEndpoint):
-    """A view of the structure. A change needs "Edit the org chart" and answers with the structure."""
+    """A view of the structure. A change needs the instance admin and answers with the structure."""
 
     def editing(self):
         """The workspace and its role map as it is now, once the user may change it."""
-        self.access.require("can_edit_chart")
+        self.access.require_chart_editor()
         workspace = self.access.workspace
         return workspace, RoleMap.load(workspace.id, workspace_today(workspace))
 
@@ -279,6 +305,17 @@ class StructureRead(StructureEndpoint):
 
     def get(self, request, slug):
         return Response(structure_of(self.access), status=status.HTTP_200_OK)
+
+
+class StructureTree(StructureEndpoint):
+    """GET /api/teamos/workspaces/<slug>/structure/tree/: the reporting lines of the workspace's roles as
+    a tree, for the visual tree. Each node: the role, its department and level, who holds it, its acting
+    holder, and the roles that report to it (children). Every member reads it."""
+
+    def get(self, request, slug):
+        workspace = self.access.workspace
+        rolemap = RoleMap.load(workspace.id, workspace_today(workspace))
+        return Response({"tree": tree_of(rolemap)}, status=status.HTTP_200_OK)
 
 
 def changed(before, after):

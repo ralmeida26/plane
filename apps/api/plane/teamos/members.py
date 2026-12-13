@@ -1,16 +1,18 @@
 # Copyright (c) 2026-present Axxion and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""The instance admin's place in a workspace: their role there cannot be changed, and they cannot be
-removed from it or leave it. Rebuilt from test-plane's org/members.py, which checked Plane's three
-requests in its proxy.
+"""The instance admin's place in a workspace and its projects: their role in the workspace cannot be
+changed, and they cannot be removed from the workspace or a project they are in, or leave either.
+Rebuilt from test-plane's org/members.py, which checked Plane's three workspace requests in its proxy.
 
 Plane lets any admin of a workspace change any other member's role and remove them, the instance admin
 included, and lets every member leave. The instance admin set the installation up, and creates its
 workspaces in God mode: a second admin could otherwise make them a guest or put them out, and they
-could leave by mistake. Plane's member views (app/views/workspace/member.py) call these in marked
-lines, before their own checks, so this reason is the one given; everything else stays Plane's (who
-may change roles or remove members at all, the last admin, the only admin of a project).
+could leave by mistake. The same holds in each project they are a member of. Plane's member views call
+these in marked lines, before their own checks, so this reason is the one given: the workspace's
+(app/views/workspace/member.py), the project's Remove and Leave (app/views/project/member.py) and the
+public API's project member delete (api/views/member.py). Everything else stays Plane's (who may change
+roles or remove members at all, the last admin, the only admin of a project).
 
 The super user. The instance admin is the company's super user: only they may make someone an admin of the
 workspace or change what an admin may do. Plane lets any admin invite another admin, promote a member to
@@ -36,6 +38,8 @@ LOCKED = "INSTANCE_ADMIN_LOCKED"
 ROLE_LOCKED = "This member is the instance admin. The instance admin's role in a workspace cannot be changed."
 REMOVE_LOCKED = "This member is the instance admin. The instance admin cannot be removed from a workspace."
 LEAVE_LOCKED = "You are the instance admin. The instance admin cannot leave a workspace."
+PROJECT_REMOVE_LOCKED = "This member is the instance admin. The instance admin cannot be removed from a project."
+PROJECT_LEAVE_LOCKED = "You are the instance admin. The instance admin cannot leave a project."
 
 SUPER_USER_ONLY = "SUPER_USER_ONLY"
 INVITE_ADMIN = (
@@ -47,6 +51,8 @@ ADMIN_ROLE_LOCKED = "This member is an admin. Only the super user (the instance 
 ADMIN_REMOVE_LOCKED = "This member is an admin. Only the super user (the instance admin) can deactivate an admin."
 ADMIN_REACTIVATE_LOCKED = "This member was an admin. Only the super user (the instance admin) can reactivate an admin."
 REACTIVATED = "member_reactivated"
+ROLE_CHANGE_SUPER_USER = "Only the super user (the instance admin) can change a member's role."
+ROLE_CHANGED = "member_role_changed"
 
 
 def is_instance_admin(user_id):
@@ -72,15 +78,13 @@ def refuse_leaving(membership):
     return _refusal(membership, LEAVE_LOCKED)
 
 
-def instance_admins_of(workspace):
-    """The user ids of the workspace's active members who are instance admins, for its Members settings."""
-    admins = InstanceAdmin.objects.values_list("user_id", flat=True)
-    return sorted(
-        str(user_id)
-        for user_id in WorkspaceMember.objects.filter(
-            workspace=workspace, is_active=True, member_id__in=admins
-        ).values_list("member_id", flat=True)
-    )
+def refuse_project_removal(membership):
+    """For a ProjectMember: removed by someone, in the web app or through the public API."""
+    return _refusal(membership, PROJECT_REMOVE_LOCKED)
+
+
+def refuse_project_leaving(membership):
+    return _refusal(membership, PROJECT_LEAVE_LOCKED)
 
 
 # ---- what only the super user may do -----------------------------------------------------------
@@ -106,13 +110,35 @@ def refuse_admin_invite(user, roles):
 
 
 def refuse_admin_role_change(user, membership, role):
-    """None, or the refusal when someone other than the super user changes an admin's role or makes a member
-    an admin."""
+    """None, or the refusal when someone other than the super user changes a member's role. Only the super user
+    changes anyone's role (AXX-92); the messages say which change was asked for."""
     if membership.role >= ROLE.ADMIN.value:
         return _super_user_only(user, ADMIN_ROLE_LOCKED)
     if _role(role, default=membership.role) >= ROLE.ADMIN.value:
         return _super_user_only(user, PROMOTE_ADMIN)
-    return None
+    return _super_user_only(user, ROLE_CHANGE_SUPER_USER)
+
+
+ROLE_NAMES = {ROLE.ADMIN.value: "admin", ROLE.MEMBER.value: "member", ROLE.GUEST.value: "guest"}
+
+
+def record_role_change(user, membership, before):
+    """The audit row for a change of a member's role in the workspace: who changed it, when, from what to what.
+    Called inside the change's own transaction."""
+    if before == membership.role:
+        return
+    old, new = ROLE_NAMES.get(before, str(before)), ROLE_NAMES.get(membership.role, str(membership.role))
+    audit.record(
+        membership.workspace,
+        user,
+        "workspace",
+        ROLE_CHANGED,
+        "member",
+        membership.member_id,
+        f"Changed the role of {membership.member.email} from {old} to {new}",
+        before={"role": before},
+        after={"role": membership.role},
+    )
 
 
 def refuse_admin_removal(user, membership):
@@ -126,7 +152,9 @@ def refuse_admin_removal(user, membership):
 def reactivate(access, user_id, request):
     """Bring back a member of the workspace who was removed (deactivated), with the role they had. An admin of
     the workspace may; only the super user brings back an admin. Their project memberships stay as Plane left
-    them: a project's admins add them again. Returns the member as {"id", "member_id", "role", "is_active"}."""
+    them: a project's admins add them again. The person their login is linked to is back in the org chart, in
+    the role they had (logins.bring_back). Returns the member as {"id", "member_id", "role", "is_active",
+    "chart"}: chart is "returned", "role_retired" (still out of the chart) or None."""
     if not access.is_admin:
         raise TeamosError("Only an admin of the workspace can reactivate a member.", code="not_allowed", status=403)
     workspace = access.workspace
@@ -156,6 +184,12 @@ def reactivate(access, user_id, request):
             )
         membership.is_active = True
         membership.save(update_fields=["is_active", "updated_at"])
+        # Removing them took their person out of the org chart (logins.end_departed): put them back.
+        # Imported here: logins reaches permissions, which imports this module.
+        from .logins import bring_back
+        from .permissions import workspace_today
+
+        chart = bring_back(workspace, membership.member_id, access.user, workspace_today(workspace))
         audit.record(
             workspace,
             access.user,
@@ -174,4 +208,16 @@ def reactivate(access, user_id, request):
         "member_id": str(membership.member_id),
         "role": membership.role,
         "is_active": True,
+        "chart": chart,
     }
+
+
+def instance_admins_of(workspace):
+    """The user ids of the workspace's active members who are instance admins, for its Members settings."""
+    admins = InstanceAdmin.objects.values_list("user_id", flat=True)
+    return sorted(
+        str(user_id)
+        for user_id in WorkspaceMember.objects.filter(
+            workspace=workspace, is_active=True, member_id__in=admins
+        ).values_list("member_id", flat=True)
+    )

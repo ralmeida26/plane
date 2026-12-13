@@ -181,3 +181,22 @@ def test_an_acting_holder_answers_for_a_vacant_role():
     rolemap.roles[ids["Desk Lead"]]["acting_person_id"] = ids["Gus"]
     assert rolemap.manager_of(person(rolemap, ids, "Hal"))["full_name"] == "Gus"
     assert rolemap.department_lead(ids["Service desk"])["full_name"] == "Gus"
+
+
+def test_the_tops_and_the_line_up_to_them():
+    rolemap, ids = company_map(IT_DESK)
+    assert [r["name"] for r in rolemap.tops()] == ["IT Director"]
+    assert [r["name"] for r in rolemap.line_from(ids["Apprentice"])] == [
+        "Apprentice",
+        "Desk Engineer",
+        "Desk Lead",
+        "IT Director",
+    ]
+    assert rolemap.line_from(None) == []
+    assert [r["name"] for r in rolemap.ordered(rolemap.children(ids["IT Director"]))] == ["Desk Lead", "Network Lead"]
+
+
+def test_a_company_may_have_several_tops():
+    roles = dict(CLAIMS["roles"], **{"Survey Lead": ("Surveys", "Manager", None)})
+    rolemap, _ = build(CLAIMS["levels"], CLAIMS["departments"], roles, CLAIMS["people"])
+    assert [r["name"] for r in rolemap.ordered(rolemap.tops())] == ["Head of Claims", "Survey Lead"]

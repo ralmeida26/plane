@@ -93,7 +93,13 @@ class RoleMap:
         levels = list(Level.objects.filter(workspace_id=workspace_id, retired_at__isnull=True).values(*fields, "rank"))
         roles = list(
             Role.objects.filter(workspace_id=workspace_id, retired_at__isnull=True).values(
-                *fields, "department_id", "level_id", "reports_to_role_id", "acting_person_id"
+                *fields,
+                "department_id",
+                "level_id",
+                "reports_to_role_id",
+                "acting_person_id",
+                "description",
+                "deactivated_at",
             )
         )
         departments = list(
@@ -161,6 +167,23 @@ class RoleMap:
     def rank(self, role_id):
         """The rank of a role's level (1 is the top)."""
         return self.levels[self.roles[role_id]["level_id"]]["rank"]
+
+    def tops(self):
+        """The roles that report to no role: the tops of the tree (a company may have several)."""
+        return [r for r in self.roles.values() if r.get("reports_to_role_id") not in self.roles]
+
+    def ordered(self, roles):
+        """Roles top level first, then by name."""
+        return sorted(roles, key=lambda r: (self.rank(r["id"]), (r["name"] or "").lower()))
+
+    def line_from(self, role_id):
+        """A role and the roles above it, nearest first, up to the top. Empty when role_id is no role."""
+        out, seen = [], set()
+        while role_id in self.roles and role_id not in seen:
+            seen.add(role_id)
+            out.append(self.roles[role_id])
+            role_id = self.roles[role_id].get("reports_to_role_id")
+        return out
 
     def roles_below(self, role_id):
         out, stack, seen = [], [role_id], {role_id}

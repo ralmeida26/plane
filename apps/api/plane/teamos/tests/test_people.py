@@ -12,12 +12,13 @@ from django.utils import timezone
 
 from plane.db.models import User
 from plane.teamos import jobs
-from plane.teamos.models import Audit, Person, PersonHistory, Role
+from plane.license.models import InstanceAdmin
+from plane.teamos.models import Audit, Level, Person, PersonHistory, Role
 from plane.teamos.people import apply_planned_moves, name_of
-from plane.teamos.permissions import workspace_today
+from plane.teamos.permissions import CHART_EDITOR_ONLY, workspace_today
 from plane.teamos.rolemap import RuleError
 
-from .harbour import client_for, user
+from .harbour import LONG_AGO, client_for, user
 from .test_structure import CHART, rolemap
 
 URL = "/api/teamos/workspaces/harbour/people/"
@@ -108,6 +109,63 @@ class TestReading:
         answer = client_for(company["handler"]).get(f"{URL}{uuid.uuid4()}/")
         assert answer.status_code == 404
         assert answer.json() == {"error": "There is no such person in this workspace's chart.", "code": "not_found"}
+
+
+@pytest.mark.django_db
+class TestLine:
+    @pytest.fixture
+    def trainee(self, company):
+        """A third level under Harbour's staff: Tia, a trainee who reports to the handler's role."""
+        level = Level.objects.create(workspace=company["ws"], name="Trainee", rank=3)
+        role = Role.objects.create(
+            workspace=company["ws"],
+            department=company["claims"],
+            level=level,
+            name="Trainee",
+            reports_to_role=company["handler_role"],
+        )
+        return Person.objects.create(
+            workspace=company["ws"], full_name="Tia", email="tia@example.com", role=role, start_date=LONG_AGO
+        )
+
+    def line(self, company, person, who="handler"):
+        return client_for(company[who]).get(f"{URL}{person.id}/line/")
+
+    def test_the_chain_above_runs_to_the_top(self, company, trainee):
+        body = self.line(company, trainee).json()
+        assert body["person"]["full_name"] == "Tia" and body["manager"]["full_name"] == "Hugo"
+        assert [step["role"]["name"] for step in body["chain"]] == ["Handler", "Head of Claims"]
+        assert [names(step["holders"]) for step in body["chain"]] == [["Hugo"], ["Lena"]]
+        assert body["chain"][0]["level"]["name"] == "Staff" and body["chain"][1]["department"]["name"] == "Claims"
+        assert body["direct_reports"] == []
+
+    def test_the_direct_reports_below(self, company, trainee):
+        lena = self.line(company, Person.objects.get(full_name="Lena")).json()
+        assert lena["chain"] == [] and lena["manager"] is None
+        assert names(lena["direct_reports"]) == ["Harper", "Hugo"]
+        hugo = self.line(company, Person.objects.get(full_name="Hugo")).json()
+        assert [step["role"]["name"] for step in hugo["chain"]] == ["Head of Claims"]
+        assert names(hugo["direct_reports"]) == ["Tia"]
+
+    def test_a_vacant_role_above_is_in_the_chain_with_no_holder(self, company, trainee):
+        Person.objects.filter(full_name="Hugo").update(end_date=LONG_AGO + datetime.timedelta(days=1))
+        body = self.line(company, trainee, who="head").json()
+        assert [step["role"]["name"] for step in body["chain"]] == ["Handler", "Head of Claims"]
+        assert body["chain"][0]["holders"] == [] and body["manager"]["full_name"] == "Lena"
+        lena = self.line(company, Person.objects.get(full_name="Lena"), who="head").json()
+        assert names(lena["direct_reports"]) == ["Harper", "Tia"]
+
+    def test_an_own_reporting_role_starts_the_chain(self, company, trainee):
+        Person.objects.filter(id=trainee.id).update(reports_to_role=company["head_role"])
+        body = self.line(company, trainee).json()
+        assert [step["role"]["name"] for step in body["chain"]] == ["Head of Claims"]
+        assert body["manager"]["full_name"] == "Lena"
+
+    def test_an_unknown_person_or_another_company(self, company):
+        assert client_for(company["handler"]).get(f"{URL}{uuid.uuid4()}/line/").status_code == 404
+        outsider = user("outsider")
+        answer = client_for(outsider).get(f"{URL}{Person.objects.get(full_name='Lena').id}/line/")
+        assert answer.status_code == 403
 
 
 @pytest.mark.django_db

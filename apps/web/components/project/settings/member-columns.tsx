@@ -22,6 +22,13 @@ import { getFileURL } from "@plane/utils";
 // hooks
 import { useMember } from "@/hooks/store/use-member";
 import { useUser, useUserPermissions } from "@/hooks/store/user";
+// TEAMOS: begin (the instance admin stays in their projects)
+import {
+  TEAMOS_INSTANCE_ADMIN_PROJECT_LOCKED,
+  TeamosInstanceAdminBadge,
+  useTeamosLockedMember,
+} from "@/teamos/components/members/instance-admin";
+// TEAMOS: end
 
 export interface RowData extends Pick<TProjectMembership, "original_role"> {
   member: IWorkspaceMember;
@@ -53,6 +60,7 @@ export function NameColumn(props: NameProps) {
   const { t } = useTranslation();
   // derived values
   const { avatar_url, display_name, email, first_name, id, last_name } = rowData.member;
+  const teamosLocked = useTeamosLockedMember(workspaceSlug, id); // TEAMOS: the instance admin stays in the project
 
   return (
     <div className="group relative">
@@ -64,8 +72,15 @@ export function NameColumn(props: NameProps) {
           <span className="truncate">
             {first_name} {last_name}
           </span>
+          {/* TEAMOS: begin (why the instance admin's row has no Remove or Leave) */}
+          <TeamosInstanceAdminBadge
+            workspaceSlug={workspaceSlug}
+            userId={id}
+            reason={TEAMOS_INSTANCE_ADMIN_PROJECT_LOCKED}
+          />
+          {/* TEAMOS: end */}
         </div>
-        {(isAdmin || id === currentUser?.id) && (
+        {!teamosLocked /* TEAMOS: no Remove or Leave */ && (isAdmin || id === currentUser?.id) && (
           <Menu>
             <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-[[data-popup-open]]:opacity-100">
               <MenuTrigger
