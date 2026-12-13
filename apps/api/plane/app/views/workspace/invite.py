@@ -171,6 +171,8 @@ class WorkspaceJoinEndpoint(BaseAPIView):
     )
     @invalidate_cache(path="/api/users/me/settings/", multiple=True)
     def post(self, request, slug, pk):
+        if refusal := teamos_invitations.refuse_gone(slug, pk):  # TEAMOS: cancelled, sent again or accepted
+            return refusal  # TEAMOS: 410, with the reason
         workspace_invite = WorkspaceMemberInvite.objects.get(pk=pk, workspace__slug=slug)
         if refusal := teamos_invitations.refuse_expired(workspace_invite):  # TEAMOS: past its 7 days
             return refusal  # TEAMOS: 410, with the reason
@@ -251,6 +253,8 @@ class WorkspaceJoinEndpoint(BaseAPIView):
         )
 
     def get(self, request, slug, pk):
+        if refusal := teamos_invitations.refuse_gone(slug, pk):  # TEAMOS: cancelled, sent again or accepted
+            return refusal  # TEAMOS: 410, with the reason
         workspace_invitation = WorkspaceMemberInvite.objects.get(workspace__slug=slug, pk=pk)
         if refusal := teamos_invitations.refuse_expired(workspace_invitation):  # TEAMOS: past its 7 days
             return refusal  # TEAMOS: 410, with the reason
