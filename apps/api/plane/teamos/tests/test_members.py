@@ -11,11 +11,21 @@ from rest_framework.test import APIClient
 
 from plane.db.models import User, WorkspaceMember
 from plane.license.models import Instance, InstanceAdmin
-from plane.teamos.members import LEAVE_LOCKED, REMOVE_LOCKED, ROLE_LOCKED
+from plane.teamos.members import (
+    ADMIN_REMOVE_LOCKED,
+    LEAVE_LOCKED,
+    REMOVE_LOCKED,
+    ROLE_CHANGE_SUPER_USER,
+    ROLE_LOCKED,
+)
 
 
 def locked(message):
     return 403, {"error": message, "error_code": "INSTANCE_ADMIN_LOCKED"}
+
+
+def super_user_only(message):
+    return 403, {"error": message, "error_code": "SUPER_USER_ONLY"}
 
 
 @pytest.fixture
@@ -62,9 +72,13 @@ class TestLockedRole:
             ROLE_LOCKED
         )
 
-    def test_another_member_s_role_still_changes(self, workspace, session_client, root, member):
-        response = session_client.patch(f"{members(workspace)}{member.id}/", {"role": 5}, format="json")
-        assert response.status_code == 200
+    def test_only_the_instance_admin_changes_another_member_s_role(self, workspace, session_client, root, member):
+        refused = session_client.patch(f"{members(workspace)}{member.id}/", {"role": 5}, format="json")
+        assert answer(refused) == super_user_only(ROLE_CHANGE_SUPER_USER)
+        member.refresh_from_db()
+        assert member.role == 15
+        _, client = root
+        assert client.patch(f"{members(workspace)}{member.id}/", {"role": 5}, format="json").status_code == 200
         member.refresh_from_db()
         assert member.role == 5
 
@@ -96,9 +110,11 @@ class TestNotLeaving:
         assert not WorkspaceMember.objects.get(workspace=workspace, member=create_user).is_active
 
     def test_an_instance_admin_no_longer_is_one_once_removed_as_such(self, workspace, session_client, root):
+        # Their place is no longer locked: they are an admin like any other, whom only the super user removes.
         membership, _ = root
         InstanceAdmin.objects.filter(user_id=membership.member_id).delete()
-        assert session_client.delete(f"{members(workspace)}{membership.id}/").status_code == 204
+        refused = session_client.delete(f"{members(workspace)}{membership.id}/")
+        assert answer(refused) == super_user_only(ADMIN_REMOVE_LOCKED)
 
 
 @pytest.mark.django_db
@@ -108,7 +124,7 @@ class TestWhoIsLocked:
         client = APIClient()
         client.force_authenticate(user=member.member)
         response = client.get(f"/api/teamos/workspaces/{workspace.slug}/instance-admins/")
-        assert answer(response) == (200, {"user_ids": [str(membership.member_id)]})
+        assert answer(response) == (200, {"user_ids": [str(membership.member_id)], "is_super_user": False})
 
     def test_someone_outside_the_workspace_is_refused(self, workspace, root):
         client = APIClient()

@@ -125,6 +125,8 @@ class TestLimit:
 @pytest.mark.django_db
 class TestInstanceAnswer:
     def test_creation_shows_as_disabled_at_the_limit(self, api_client, workspace, set_limit):
+        # Plane answers with its config only once the instance is set up.
+        Instance.objects.create(instance_name="", instance_id="t", current_version="0", last_checked_at=timezone.now())
         assert api_client.get("/api/instances/").json()["config"]["is_workspace_creation_disabled"] is True
         set_limit(0)
         assert api_client.get("/api/instances/").json()["config"]["is_workspace_creation_disabled"] is False

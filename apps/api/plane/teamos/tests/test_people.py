@@ -15,7 +15,7 @@ from plane.teamos import jobs
 from plane.license.models import InstanceAdmin
 from plane.teamos.models import Audit, Level, Person, PersonHistory, Role
 from plane.teamos.people import apply_planned_moves, name_of
-from plane.teamos.permissions import CHART_EDITOR_ONLY, workspace_today
+from plane.teamos.permissions import CHART_EDITOR_ONLY, DESIGNATION_ASSIGNERS_ONLY, workspace_today
 from plane.teamos.rolemap import RuleError
 
 from .harbour import LONG_AGO, client_for, user
@@ -215,20 +215,26 @@ class TestAdding:
         assert "Newcomer" not in names(client_for(company["handler"]).get(URL).json()["people"])
         assert "Newcomer" in names(client_for(company["hr"]).get(URL).json()["people"])
 
-    def test_only_the_instance_admin_adds_people(self, company):
-        # A workspace admin, and a role that may manage the company set-up, edit the chart no more.
+    def test_a_workspace_admin_only_gives_someone_a_role(self, company):
+        # A role that may manage the company set-up edits the chart no more, and gives no role either.
         InstanceAdmin.objects.filter(user=company["hr"]).delete()
-        for who in ("admin", "hr"):
-            answer = self.add(company, who=who)
-            assert answer.status_code == 403 and answer.json() == {"error": CHART_EDITOR_ONLY, "code": "not_allowed"}
+        hr = self.add(company, who="hr")
+        assert hr.status_code == 403 and hr.json() == {"error": DESIGNATION_ASSIGNERS_ONLY, "code": "not_allowed"}
+        # A workspace admin gives someone a role (AXX-92), but anything more, such as a start date, changes the
+        # chart, which stays the instance admin's.
+        later = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+        dated = self.add(company, who="admin", start_date=later)
+        assert dated.status_code == 403 and dated.json() == {"error": CHART_EDITOR_ONLY, "code": "not_allowed"}
         assert not Person.objects.filter(user=company["newcomer"]).exists()
         body = client_for(company["admin"]).get(URL).json()
-        assert body["can_edit"] is False and "can_be_added" not in body
+        assert body["can_edit"] is False
         # Nor do they read what only an editor reads: other people's emails.
         assert [p["email"] for p in body["people"]] == [None, None, None]
+        assert self.add(company, who="admin").status_code == 201
+        assert Person.objects.get(user=company["newcomer"]).role_id == company["handler_role"].id
 
     def test_refusals_say_why(self, company):
-        assert self.add(company, who="handler").json()["error"] == CHART_EDITOR_ONLY
+        assert self.add(company, who="handler").json()["error"] == DESIGNATION_ASSIGNERS_ONLY
         taken = self.add(company, user_id=str(company["handler"].id))
         assert taken.status_code == 409 and taken.json()["error"] == "Handler is already in the chart, as Hugo."
         stranger = self.add(company, user_id=str(user("stranger").id))

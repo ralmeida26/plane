@@ -182,7 +182,8 @@ class TestResend:
         old = invite(workspace, days_ago=1)
         with patch(MAIL_INVITATION):
             self.resend(session_client, workspace, old.id)
-        assert APIClient().get(join(workspace, old)).status_code == 404
+        gone = APIClient().get(join(workspace, old))
+        assert gone.status_code == 410 and gone.json()["error_code"] == "INVITATION_GONE"
 
     def test_an_expired_invitation_is_renewed(self, workspace, session_client):
         old = invite(workspace, days_ago=10)
