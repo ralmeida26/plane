@@ -81,8 +81,8 @@ def reason(email):
     if user and memberships.filter(is_active=False).exists():
         return (
             NOT_A_MEMBER_ANY_MORE,
-            f"{email} is no longer a member of the workspace. To come back, ask an admin of the workspace "
-            "to invite this address again.",
+            f"{email} is no longer an active member of the workspace and cannot sign in. To come back, ask an "
+            "admin of the workspace to reactivate this member.",
         )
     expired = invitations.expired_on(email, account=bool(user))
     if expired:

@@ -8,6 +8,7 @@ the chart."""
 import datetime
 
 import pytest
+from django.utils import timezone
 
 from plane.db.models import WorkspaceMember, WorkspaceMemberInvite
 from plane.teamos import jobs
@@ -209,3 +210,80 @@ class TestLeavingTheWorkspace:
             h.effective_date.isoformat(): bool(h.cancelled_at) for h in PersonHistory.objects.filter(kind="leave")
         }
         assert states == {later: True, today_of(company).isoformat(): False}
+
+
+def reactivate(company, someone, who="admin"):
+    url = f"/api/teamos/workspaces/harbour/members/{someone.id}/reactivate/"
+    return client_for(company[who]).post(url, {}, format="json")
+
+
+@pytest.mark.django_db
+class TestReactivating:
+    def test_a_reactivated_login_brings_its_person_back_in_the_role_they_had(self, company):
+        later = (today_of(company) + datetime.timedelta(days=10)).isoformat()
+        change(company, "Hugo", role_id=str(company["officer"].id), effective_date=later)
+        leave(company, company["handler"])
+        assert next(p for p in listing(company)["people"] if p["full_name"] == "Hugo")["status"] == "left"
+
+        answer = reactivate(company, company["handler"])
+        assert answer.status_code == 200 and answer.json()["chart"] == "returned"
+
+        hugo = next(p for p in listing(company, "head")["people"] if p["full_name"] == "Hugo")
+        assert hugo["status"] == "active" and hugo["end_date"] is None
+        assert hugo["login_state"] == "linked"
+        assert Person.objects.get(full_name="Hugo").role_id == company["handler_role"].id
+        assert PersonHistory.objects.filter(kind="return", applied_at__isnull=False).count() == 1
+        # The planned move the leave cancelled is back.
+        assert PersonHistory.objects.filter(kind="move", applied_at__isnull=True, cancelled_at__isnull=True).exists()
+        assert Audit.objects.get(action="person_returned_to_workspace").summary.startswith(
+            "Hugo is back in the org chart: their login was reactivated in the workspace"
+        )
+        # Nothing to undo a second time, and the next read leaves them in.
+        listing(company)
+        assert Person.objects.get(full_name="Hugo").end_date is None
+
+    def test_a_leaving_date_to_come_is_restored(self, company):
+        later = today_of(company) + datetime.timedelta(days=30)
+        change(company, "Hugo", end_date=later.isoformat())
+        leave(company, company["handler"])
+        listing(company)
+        assert reactivate(company, company["handler"]).json()["chart"] == "returned"
+        assert Person.objects.get(full_name="Hugo").end_date == later
+        assert PersonHistory.objects.filter(kind="leave", effective_date=later, cancelled_at__isnull=True).exists()
+
+    def test_someone_who_had_not_started_starts_as_planned(self, company):
+        start = today_of(company) + datetime.timedelta(days=20)
+        add(company, user_id=str(company["newcomer"].id), start_date=start.isoformat())
+        leave(company, company["newcomer"])
+        listing(company)
+        assert reactivate(company, company["newcomer"]).json()["chart"] == "returned"
+        newcomer = Person.objects.get(full_name="Newcomer")
+        assert newcomer.end_date is None and newcomer.start_date == start
+        assert not PersonHistory.objects.filter(person=newcomer, kind="leave", cancelled_at__isnull=True).exists()
+
+    def test_an_end_date_set_by_hand_is_left_to_an_editor(self, company):
+        yesterday = today_of(company) - datetime.timedelta(days=1)
+        Person.objects.filter(full_name="Hugo").update(end_date=yesterday)
+        PersonHistory.objects.create(
+            workspace=company["ws"],
+            person=Person.objects.get(full_name="Hugo"),
+            kind="leave",
+            role=company["handler_role"],
+            effective_date=yesterday,
+            applied_at=timezone.now(),
+            changed_by=company["hr"],
+        )
+        leave(company, company["handler"])
+        assert reactivate(company, company["handler"]).json()["chart"] is None
+        assert Person.objects.get(full_name="Hugo").end_date == yesterday
+
+    def test_a_login_that_is_a_member_again_brings_its_person_back_at_the_next_read(self, company):
+        leave(company, company["handler"])
+        listing(company)
+        # Made active some other way (Plane's own views, a command): the next read of the chart catches it.
+        WorkspaceMember.objects.filter(workspace=company["ws"], member=company["handler"]).update(is_active=True)
+        hugo = next(p for p in listing(company)["people"] if p["full_name"] == "Hugo")
+        assert hugo["status"] == "active" and hugo["end_date"] is None
+        assert Audit.objects.get(action="person_returned_to_workspace").actor_name == "System"
+        assert jobs.run_for(company["ws"], ["sync logins"]) == {"sync logins": 0}
+

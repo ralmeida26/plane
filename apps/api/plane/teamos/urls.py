@@ -9,6 +9,7 @@ from .people import Chart, PeopleList, PersonDetail, PlannedMove
 from .views import (
     AuditEndpoint,
     InstanceAdminsEndpoint,
+    MemberReactivate,
     InvitationList,
     InvitationResend,
     MyAccessEndpoint,
@@ -36,9 +37,14 @@ urlpatterns = [
     path("instances/workspace-limit/", WorkspaceLimit.as_view(), name="teamos-workspace-limit"),
     path("workspaces/<str:slug>/me/", MyAccessEndpoint.as_view(), name="teamos-me"),
     path("workspaces/<str:slug>/audit/", AuditEndpoint.as_view(), name="teamos-audit"),
-    # Plane's Members settings: whose place is locked (members.py), when each invitation expires and
+    # Plane's Members settings: whose place is locked and reactivating (members.py), when each invitation expires and
     # "Resend invite" (invitations.py).
     path("workspaces/<str:slug>/instance-admins/", InstanceAdminsEndpoint.as_view(), name="teamos-instance-admins"),
+    path(
+        "workspaces/<str:slug>/members/<uuid:user_id>/reactivate/",
+        MemberReactivate.as_view(),
+        name="teamos-member-reactivate",
+    ),
     path("workspaces/<str:slug>/invitations/", InvitationList.as_view(), name="teamos-invitations"),
     path(
         "workspaces/<str:slug>/invitations/<uuid:invitation_id>/resend/",
