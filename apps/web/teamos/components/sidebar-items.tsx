@@ -13,6 +13,7 @@ import { ListItemLink } from "@makeplane/propel/elements/list";
 import {
   AutoReminderOutline,
   BuildingOutline,
+  DashboardsOutline,
   HierarchyOutline,
   MembersOutline,
   ShieldOutline,
@@ -59,6 +60,14 @@ export const TEAMOS_SIDEBAR_ITEMS: TeamosSidebarItem[] = [
     href: "/teamos/notifications/",
     access: EVERYONE,
     icon: <AutoReminderOutline className="size-4 flex-shrink-0" />,
+    exact: false,
+  },
+  {
+    key: "teamos-dashboards",
+    label: "Dashboards",
+    href: "/teamos/dashboards/",
+    access: EVERYONE,
+    icon: <DashboardsOutline className="size-4 flex-shrink-0" />,
     exact: false,
   },
   {
