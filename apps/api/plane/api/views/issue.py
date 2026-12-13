@@ -851,6 +851,12 @@ class IssueDetailAPIEndpoint(BaseAPIView):
         Partially update an existing work item with the provided fields.
         Supports external ID validation to prevent conflicts.
         """
+        # TEAMOS: begin (a survey job has no priority: plane/teamos/surveys.py)
+        from plane.teamos.surveys import priority_refusal
+
+        if refusal := priority_refusal(project_id, request.data, creating=False):
+            return refusal
+        # TEAMOS: end
         issue = Issue.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
         project = Project.objects.get(pk=project_id)
         current_instance = json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder)

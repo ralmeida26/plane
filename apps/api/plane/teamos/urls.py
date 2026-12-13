@@ -14,6 +14,7 @@ from .task_board import TaskComments, TaskDetail, TaskList, TaskMeta, TaskReleas
 from .admin import AdminSetup
 from .dashboards import DashboardDetail, DashboardList, WidgetData, WidgetDetail, WidgetList
 from .intake_hooks import HookDeliveries, HookDelivery, HookDeliveryDetail, HookDetail, HookList, HookSecret
+from .surveys import SurveyJob, SurveyJobAction, SurveysSetupEndpoint
 from .notify import NotificationPrefs, Notifications, NotificationsRead
 from .task_rules import RunRules
 from . import task_notices  # noqa: F401  (its jobs join "Run the rules now" in this process too)
@@ -188,6 +189,24 @@ urlpatterns = [
         "workspaces/<str:slug>/people/<uuid:person_id>/planned-move/",
         PlannedMove.as_view(),
         name="teamos-person-planned-move",
+    ),
+    # Survey jobs, a module a company turns on (surveys.py)
+    path("workspaces/<str:slug>/surveys/setup/", SurveysSetupEndpoint.as_view(), name="teamos-surveys-setup"),
+    path("workspaces/<str:slug>/surveys/jobs/<str:job>/", SurveyJob.as_view(), name="teamos-survey-job"),
+    path(
+        "workspaces/<str:slug>/surveys/jobs/<str:job>/pick/",
+        SurveyJobAction.as_view(action="pick"),
+        name="teamos-survey-job-pick",
+    ),
+    path(
+        "workspaces/<str:slug>/surveys/jobs/<str:job>/submit/",
+        SurveyJobAction.as_view(action="submit"),
+        name="teamos-survey-job-submit",
+    ),
+    path(
+        "workspaces/<str:slug>/surveys/jobs/<str:job>/release/",
+        SurveyJobAction.as_view(action="release"),
+        name="teamos-survey-job-release",
     ),
     # Last: any other address under /api/teamos/ gets a 404 in TeamOS's error shape.
     re_path(r"^.*$", NoSuchEndpoint.as_view(), name="teamos-no-such-endpoint"),

@@ -13,6 +13,7 @@ import { SPREADSHEET_COLUMNS } from "../utils";
 // components
 import { shouldRenderColumn } from "@/helpers/issue-filter.helper";
 import { WithDisplayPropertiesHOC } from "../properties/with-display-properties-HOC";
+import { showRefusal } from "@/teamos/components/work-items/refusal"; // TEAMOS: a refusal's reason
 
 type Props = {
   displayProperties: IIssueDisplayProperties;
@@ -35,7 +36,7 @@ export const IssueColumn = observer(function IssueColumn(props: Props) {
   if (!Column) return null;
 
   const handleUpdateIssue = async (issue: TIssue, data: Partial<TIssue>) => {
-    if (updateIssue) await updateIssue(issue.project_id, issue.id, data);
+    if (updateIssue) await updateIssue(issue.project_id, issue.id, data).catch((error: unknown) => showRefusal(error)); // TEAMOS: the reason
   };
 
   return (

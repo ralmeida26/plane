@@ -52,7 +52,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 
-from . import system, work_item_templates, work_items
+from . import surveys, system, work_item_templates, work_items
 from .errors import TeamosError
 from .field_values import person_name
 from .models import IntakeDelivery, IntakeHook, WorkItemTemplate
@@ -679,6 +679,8 @@ def make(hook, actor, access, template, payload, external_id):
     data["name"] = short(data["name"])
     if external_id:
         data["external_source"], data["external_id"] = SOURCE_PREFIX + str(hook.id), external_id
+    if refusal_ := surveys.priority_refusal(project, data, creating=True):
+        raise refused(refusal_.data["error"], refusal_.data["error_code"], refusal_.status_code)
     refusal_, found = work_items.check_fields(
         access, project, template, values, data["assignee_ids"], fill=lambda missing: fill_from(hook, missing)
     )
@@ -693,6 +695,8 @@ def update(hook, actor, access, issue, payload):
     project = hook.project
     data = plane_values(hook, payload)
     data.pop("assignee_ids", None)  # people's own changes to who has it are kept
+    if refusal_ := surveys.priority_refusal(project, data, creating=False):
+        raise refused(refusal_.data["error"], refusal_.data["error_code"], refusal_.status_code)
     if data:
         issue = update_work_item(actor, issue, data, origin="teamos-hook")
     values = field_values_of(hook, payload)

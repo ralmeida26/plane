@@ -634,8 +634,23 @@ class IssueViewSet(BaseViewSet):
         serializer = IssueDetailSerializer(issue, expand=self.expand)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    # TEAMOS: begin (a survey job has no priority, also when Plane's PUT changes it: plane/teamos/surveys.py)
+    def update(self, request, *args, **kwargs):
+        from plane.teamos.surveys import priority_refusal
+
+        if refusal := priority_refusal(kwargs.get("project_id"), request.data, creating=False):
+            return refusal
+        return super().update(request, *args, **kwargs)
+
+    # TEAMOS: end
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER], creator=True, model=Issue)
     def partial_update(self, request, slug, project_id, pk=None):
+        # TEAMOS: begin (a survey job has no priority: plane/teamos/surveys.py)
+        from plane.teamos.surveys import priority_refusal
+
+        if refusal := priority_refusal(project_id, request.data, creating=False):
+            return refusal
+        # TEAMOS: end
         queryset = self.get_queryset()
         queryset = self.apply_annotations(queryset)
 

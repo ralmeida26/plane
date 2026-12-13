@@ -85,10 +85,15 @@ def template_for(project, template_id):
 
 def check_create(request, project, api=False):
     """(None, Fields) for a new work item of the project, or (a Response with the reason, None): 403 when the
-    org chart does not let the person create tickets, 400 when a value does not fit or the template's rules are
-    not met (create_rules.py). api: the public API's request, which names assignees as "assignees"."""
+    org chart does not let the person create tickets, 400 when a survey job is given a priority (surveys.py), or
+    when a value does not fit or the template's rules are not met (create_rules.py). api: the public API's
+    request, which names assignees as "assignees"."""
     access = create_rules.access_of(request.user, project.workspace)
     if refusal_ := create_rules.refuse_work_item(access):
+        return refusal_, None
+    from .surveys import priority_refusal  # here: surveys.py uses this module
+
+    if refusal_ := priority_refusal(project, request.data, creating=True):
         return refusal_, None
     given = request.data.get("teamos") if hasattr(request.data, "get") else None
     if given is None:

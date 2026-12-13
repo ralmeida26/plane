@@ -183,3 +183,20 @@ def rules(tasks):
         "inspection_type": TaskType.objects.get(id=tasks["inspection"]["id"]),
         "report_type": TaskType.objects.get(id=tasks["report"]["id"]),
     }
+
+
+@pytest.fixture
+def surveys(company):
+    """Harbour's Surveys project (SRV), with survey jobs turned on: the head is its admin, the handler and
+    Nora members, hr a guest. Newcomer is not in it."""
+    project = make_project(company, name="Surveys", identifier="SRV")
+    nora = user("nora")
+    WorkspaceMember.objects.create(workspace=company["ws"], member=nora, role=15)
+    for who, role in ((company["head"], 20), (company["handler"], 15), (nora, 15), (company["hr"], 5)):
+        ProjectMember.objects.create(project=project, workspace=company["ws"], member=who, role=role)
+    answer = client_for(company["admin"]).put(
+        "/api/teamos/workspaces/harbour/surveys/setup/", {"project_id": str(project.id)}, format="json"
+    )
+    assert answer.status_code == 200, answer.json()
+    states = {s.name: s for s in State.objects.filter(project=project)}
+    return {"project": project, "states": states, "nora": nora, **company}

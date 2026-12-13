@@ -14,6 +14,7 @@ import { ISSUE_FILTER_DEFAULT_DATA } from "@/store/issue/helpers/base-issues.sto
 import { useIssueDetail } from "./store/use-issue-detail";
 import { useIssues } from "./store/use-issues";
 import { useIssuesActions } from "./use-issues-actions";
+import { serverReason } from "@/teamos/components/work-items/refusal"; // TEAMOS: a refusal's reason
 
 type DNDStoreType =
   | EIssuesStoreType.PROJECT
@@ -95,7 +96,12 @@ export const useGroupIssuesDragNDrop = (
       delete data[moduleKey];
     }
 
-    updateIssue && updateIssue(projectId, issueId, data).catch(() => setToast(errorToastProps));
+    // TEAMOS: begin (a refusal shows the server's reason, such as a survey job's "no priority")
+    if (updateIssue)
+      updateIssue(projectId, issueId, data).catch((error: unknown) =>
+        setToast({ ...errorToastProps, message: serverReason(error, errorToastProps.message ?? "") })
+      );
+    // TEAMOS: end
   };
 
   const handleOnDrop = async (source: GroupDropLocation, destination: GroupDropLocation) => {

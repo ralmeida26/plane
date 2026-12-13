@@ -23,6 +23,7 @@ import { useWorkItemProperties } from "@/hooks/use-issue-properties";
 // local imports
 import type { TIssueOperations } from "../issue-detail";
 import { IssueView } from "./view";
+import { serverReason } from "@/teamos/components/work-items/refusal"; // TEAMOS: a refusal's reason
 
 export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWorkItemPeekOverview) {
   const {
@@ -87,7 +88,7 @@ export const IssuePeekOverview = observer(function IssuePeekOverview(props: IWor
               setToast({
                 title: t("toast.error"),
                 type: "error",
-                message: t("entity.update.failed", { entity: t("issue.label", { count: 1 }) }),
+                message: serverReason(_error, t("entity.update.failed", { entity: t("issue.label", { count: 1 }) })), // TEAMOS: the reason
               });
             });
         }

@@ -9,6 +9,7 @@ from .fields import Field, FieldOption, FieldValue
 from .flow import EscalationStep, TaskSchedule, TaskTypeTransition
 from .intake import IntakeDelivery, IntakeHook
 from .org import Department, Level, ManagerSnapshot, Person, PersonHistory, Role
+from .surveys import SurveyVisit
 from .tasks import IntakeTemplate, IntakeTemplateField, IntakeTemplateFirstType, Task, TaskType, TaskTypeField
 from .templates import WorkItemTemplate, WorkItemTemplateField
 
@@ -35,6 +36,7 @@ __all__ = [
     "Role",
     "SavedFilter",
     "Setting",
+    "SurveyVisit",
     "Task",
     "TaskSchedule",
     "TaskType",

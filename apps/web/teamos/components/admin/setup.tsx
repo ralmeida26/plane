@@ -13,6 +13,7 @@ import { setToast } from "@plane/blocks/toast";
 import { renderFormattedTime } from "@plane/utils";
 import { plural } from "@/teamos/components/structure/common";
 import { tasksService } from "@/teamos/components/tasks/common";
+import { TeamosSurveysSetup } from "@/teamos/components/surveys/setup";
 import { adminService } from "@/teamos/services/admin.service";
 import { toTeamosError } from "@/teamos/services/api.service";
 import type { TTeamosRulesRun } from "@/teamos/types";
@@ -45,8 +46,8 @@ function Check({ done, title, children }: { done: boolean; title: string; childr
 
 /**
  * Admin › Set up: is the workspace ready for tasks (admin.py). The Tasks project and its states, who of the org
- * chart is a member of it; an admin of the workspace picks or changes the project here; "Run the rules now" runs
- * the scheduled rules at once. Rebuilt from test-plane's "Set up" tab (static/admin.html).
+ * chart is a member of it; an admin of the workspace picks or changes the project here; survey jobs, on or off and
+ * in which project (surveys/setup.tsx); "Run the rules now" runs the scheduled rules at once. Rebuilt from test-plane's "Set up" tab (static/admin.html).
  */
 export function AdminSetup({ workspaceSlug }: { workspaceSlug: string }) {
   const setup = useSWR(["TEAMOS_ADMIN_SETUP", workspaceSlug], () => adminService.setup(workspaceSlug), {
@@ -201,6 +202,8 @@ export function AdminSetup({ workspaceSlug }: { workspaceSlug: string }) {
           <p className="text-body-sm-regular text-secondary">Only an admin of the workspace picks the Tasks project.</p>
         )}
       </section>
+
+      <TeamosSurveysSetup workspaceSlug={workspaceSlug} />
 
       <section aria-labelledby="admin-rules" className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">

@@ -1085,3 +1085,54 @@ export type TTeamosWidgetData = {
       population: number;
     }
 );
+
+/** Survey jobs: whether the module is on, and in which project (apps/api/plane/teamos/surveys.py). */
+export type TTeamosSurveysSetup = {
+  project: {
+    id: string;
+    name: string;
+    identifier: string;
+    missing: string[];
+    /** The state a released job goes back to: the project's Unstarted state. */
+    ready: string | null;
+    /** Where a new work item of the project starts; ready for survey only when it is that state. */
+    starts_in: { name: string; ready: boolean } | null;
+  } | null;
+  can_set_up: boolean;
+  /** The workspace's projects, for an admin of the workspace. */
+  projects?: { id: string; name: string; identifier: string }[];
+  done?: string;
+};
+
+export type TTeamosSurveyPerson = { id: string; name: string };
+
+export type TTeamosSurveyVisit = {
+  number: number;
+  surveyor: TTeamosSurveyPerson | null;
+  started_at: string;
+  ended_at: string | null;
+  ended_how: "submitted" | "released" | null;
+  minutes: number | null;
+  was_assigned: boolean;
+};
+
+/** A survey job: the work item, its surveyor and its visits; "you" says what the person may do. */
+export type TTeamosSurveyJob = {
+  id: string;
+  key: string;
+  name: string;
+  url: string;
+  project: { id: string; name: string; identifier: string };
+  state: { id: string; name: string; group: string } | null;
+  surveyor: TTeamosSurveyPerson | null;
+  assignees: TTeamosSurveyPerson[];
+  start_date: string | null;
+  target_date: string | null;
+  completed_at: string | null;
+  open_visit: number | null;
+  visits: TTeamosSurveyVisit[];
+  minutes_on_survey: number;
+  you: { member: boolean; admin: boolean; clocked_in: boolean };
+};
+
+export type TTeamosSurveyAnswer = { message: string; job: TTeamosSurveyJob };

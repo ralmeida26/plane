@@ -7,10 +7,14 @@ When a Plane release renames or moves one of these, this file and its tests brea
 ours that uses it. Users are referred to with settings.AUTH_USER_MODEL, as Plane's own models do.
 """
 
+from plane.api.middleware.api_authentication import APIKeyAuthentication
+from plane.api.rate_limit import ApiKeyRateThrottle
 from plane.app.permissions import ROLE
+from plane.authentication.session import BaseSessionAuthentication
 from plane.authentication.adapter.error import AUTHENTICATION_ERROR_CODES, AuthenticationException
 from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import (
+    APIToken,
     Issue,
     IssueActivity,
     IssueAssignee,
@@ -36,8 +40,12 @@ from plane.utils.host import base_host
 from plane.utils.exception_logger import log_exception
 
 __all__ = [
+    "APIKeyAuthentication",
+    "APIToken",
     "AUTHENTICATION_ERROR_CODES",
+    "ApiKeyRateThrottle",
     "AuthenticationException",
+    "BaseSessionAuthentication",
     "ROLE",
     "Issue",
     "Instance",

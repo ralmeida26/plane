@@ -48,6 +48,7 @@ import {
 import { CycleSelect } from "@/components/dropdowns/cycle/cycle-select";
 import { EstimateSelect, getEstimatePointDisplayValue } from "@/components/dropdowns/estimate/estimate-select";
 import { MemberSelect } from "@/components/dropdowns/member/member-select";
+import { showRefusal } from "@/teamos/components/work-items/refusal"; // TEAMOS: a refusal's reason
 import { ModuleSelect } from "@/components/dropdowns/module/module-select";
 import { PrioritySelect } from "@/components/dropdowns/priority/priority-select";
 import { StateSelect } from "@/components/dropdowns/state/state-select";
@@ -159,7 +160,12 @@ export const IssueProperties = observer(function IssueProperties(props: IIssuePr
   };
 
   const handlePriority = async (value: TIssuePriorities) => {
-    if (updateIssue) await updateIssue(issue.project_id, issue.id, { priority: value });
+    // TEAMOS: begin (a refusal shows the server's reason, such as a survey job's "no priority")
+    if (updateIssue)
+      await updateIssue(issue.project_id, issue.id, { priority: value }).catch((error: unknown) =>
+        showRefusal(error, "Priority not changed")
+      );
+    // TEAMOS: end
   };
 
   const handleLabel = async (ids: string[]) => {
