@@ -49,7 +49,13 @@ class TestReading:
         assert sorted(p["display_name"] for p in options["people"]) == ["handler", "head"]
         assert {r["name"] for r in options["roles"]} == {"Head of Claims", "Handler", "HR Officer"}
         assert [f["label"] for f in options["fields"]] == ["Cover", "Workshop name"]
-        assert body["field_types"] == {"text": "Text", "number": "Number", "date": "Date", "choice": "Choice"}
+        assert body["field_types"] == {
+            "text": "Text",
+            "number": "Number",
+            "date": "Date",
+            "datetime": "Date and time",
+            "choice": "Choice",
+        }
 
     def test_someone_outside_the_project_is_refused(self, claims):
         answer = client_for(claims["newcomer"]).get(url(claims))
@@ -119,7 +125,7 @@ class TestAdding:
             ),
             (
                 {"fields": [{"label": "Size", "type": "colour"}]},
-                'The field "Size" has an unknown type: use text, number, date, choice.',
+                'The field "Size" has an unknown type: use text, number, date, datetime, choice.',
             ),
             ({"is_default": "yes"}, "Default for this project must be true or false."),
         ],

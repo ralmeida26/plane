@@ -113,7 +113,7 @@ class TestHooks:
             (
                 {"title": "{x}"},
                 'The mapping has no "title": it fills name, description, priority, start_date, '
-                "target_date, assignees, external_id and fields.",
+                "target_date, assignees, state, external_id and fields.",
             ),
             ({"name": "{alert.title"}, 'Name: a brace is not closed in "{alert.title".'),
             ({"name": "{ }"}, "Name: name a field of the sender's JSON between the braces, such as {alert.title}."),
@@ -218,7 +218,7 @@ class TestDeliveries:
         answer = send(hook, ALERT, secret)
         assert answer.status_code == 409
         assert answer.json()["error"] == (
-            'CLM-1, which this hook made for "A-17", is archived: restore it in Plane for a delivery to update it.'
+            'CLM-1, which was made for "A-17", is archived: restore it in Plane for a delivery to update it.'
         )
 
     def test_without_the_secret_nothing_is_made(self, claims):
@@ -256,7 +256,7 @@ class TestDeliveries:
         hook, secret = made(claims)
         cases = [
             (again(ALERT, severity="P1"), 'Priority: "p1" is not one of Plane\'s: urgent, high, medium, low, none.'),
-            (again(ALERT, due="soon"), 'Due date: "soon" is not a date; send it as YYYY-MM-DD.'),
+            (again(ALERT, due="soon"), 'Due date: "soon" is not a date; send it as YYYY-MM-DD, or a date and time.'),
             (
                 again(ALERT, owner="nobody@example.com"),
                 "Assignees: nobody who can be assigned in the Claims project has the address nobody@example.com.",
@@ -331,7 +331,7 @@ class TestDeliveryLog:
             ("updated", 200, None),
             ("created", 201, None),
         ]
-        assert page["counts"] == {"created": 1, "updated": 1, "refused": 4}
+        assert page["counts"] == {"created": 1, "updated": 1, "refused": 4, "ignored": 0}
         assert page["more"] is False
         refused, updated, created = page["deliveries"][3], page["deliveries"][4], page["deliveries"][5]
         assert refused["reason"] == missing.json()["error"]
@@ -346,7 +346,10 @@ class TestDeliveryLog:
         assert json.loads(kept["body"]) == ALERT and kept["body_note"] is None
         assert entry(claims, hook, page["deliveries"][0]["id"]).json()["body"] == "nope"
         wrong = entry(claims, hook, page["deliveries"][2]["id"]).json()
-        assert wrong["body"] is None and wrong["body_note"] == "Not kept: it did not carry the hook's secret."
+        assert (
+            wrong["body"] is None
+            and wrong["body_note"] == "Not kept: it did not carry the hook's secret, or its signature."
+        )
         assert wrong["reason"] == (
             "This is not the hook's secret: it may have been replaced by a new one. Ask an admin of the project for it."
         )
@@ -390,7 +393,7 @@ class TestDeliveryLog:
         rest = log(claims, hook, limit=2, before=first["deliveries"][-1]["at"]).json()
         assert [d["external_id"] for d in rest["deliveries"]] == ["P-1", "P-0"] and rest["more"] is False
         assert log(claims, hook, result="lost").json()["error"] == (
-            'Result: choose one of created, updated, refused, not "lost".'
+            'Result: choose one of created, updated, refused, ignored, not "lost".'
         )
         assert log(claims, hook, before="yesterday").json()["error"] == (
             'Before: "yesterday" is not a time; send a delivery\'s "at" as it came.'
