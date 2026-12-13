@@ -52,7 +52,7 @@ def chart(workspace):
 def test_every_table_is_ours():
     """Every table of the app is named teamos_*, so none can be taken for one of Plane's."""
     tables = [m._meta.db_table for m in apps.get_app_config("teamos").get_models(include_auto_created=True)]
-    assert len(tables) == 30
+    assert len(tables) == 31
     assert all(t.startswith("teamos_") for t in tables), [t for t in tables if not t.startswith("teamos_")]
 
 
