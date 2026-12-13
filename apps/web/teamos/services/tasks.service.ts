@@ -5,6 +5,7 @@
 
 import type {
   TTeamosBulkReassign,
+  TTeamosRulesRun,
   TTeamosSavedFilter,
   TTeamosTaskChange,
   TTeamosTaskDetail,
@@ -104,5 +105,10 @@ export class TeamosTasksService extends TeamosAPIService {
     }
   ): Promise<TTeamosBulkReassign> {
     return this.send<TTeamosBulkReassign>("post", `${this.base(workspaceSlug)}tasks/bulk-reassign/`, body);
+  }
+
+  /** The task rules' jobs, now (task_rules.py). */
+  async runRules(workspaceSlug: string): Promise<TTeamosRulesRun> {
+    return this.send<TTeamosRulesRun>("post", `${this.base(workspaceSlug)}rules/run/`, {});
   }
 }

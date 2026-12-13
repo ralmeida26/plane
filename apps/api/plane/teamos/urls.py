@@ -11,6 +11,7 @@ from .task_types import TaskTypeDetail, TaskTypeList
 from .tasks_project import TasksProjectEndpoint
 from .tickets import BulkReassign, FilterDetail, FilterList, SearchEndpoint
 from .task_board import TaskComments, TaskDetail, TaskList, TaskMeta, TaskRelease, TaskRestore, TaskTake
+from .task_rules import RunRules
 from .work_tasks import IntakeSubmit
 from .work_item_templates import TemplateDetail, TemplateList
 from .views import (
@@ -117,6 +118,8 @@ urlpatterns = [
     path("workspaces/<str:slug>/tasks/<uuid:task_id>/release/", TaskRelease.as_view(), name="teamos-task-release"),
     path("workspaces/<str:slug>/tasks/<uuid:task_id>/comments/", TaskComments.as_view(), name="teamos-task-comments"),
     path("workspaces/<str:slug>/tasks/<uuid:task_id>/restore/", TaskRestore.as_view(), name="teamos-task-restore"),
+    # The task rules, now (task_rules.py)
+    path("workspaces/<str:slug>/rules/run/", RunRules.as_view(), name="teamos-rules-run"),
     # Ticket search and saved filters (tickets.py)
     path("workspaces/<str:slug>/search/", SearchEndpoint.as_view(), name="teamos-search"),
     path("workspaces/<str:slug>/filters/", FilterList.as_view(), name="teamos-filters"),

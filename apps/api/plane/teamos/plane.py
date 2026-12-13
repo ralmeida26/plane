@@ -60,6 +60,7 @@ __all__ = [
     "add_project_member",
     "base_host",
     "add_comment",
+    "archive_work_item",
     "create_work_item",
     "restore_work_item",
     "update_work_item",
@@ -265,6 +266,37 @@ def add_comment(actor, issue, comment_html, origin=None):
         origin=origin,
     )
     return serializer.instance
+
+
+def archive_work_item(actor, issue, origin=None, automation=False):
+    """A closed work item archived as Plane's own "Archive" does it (IssueArchiveViewSet.archive): the activity
+    task first, with the work item as it was, then archived_at set to today. automation: Plane's history says
+    "Plane has archived the issue", as for its own automatic archiving, instead of the actor's archive."""
+    import json
+
+    from crum import impersonate
+    from django.core.serializers.json import DjangoJSONEncoder
+    from django.utils import timezone
+
+    from plane.app.serializers import IssueSerializer
+    from plane.bgtasks.issue_activities_task import issue_activity
+
+    today = timezone.now().date()
+    issue_activity.delay(
+        type="issue.activity.updated",
+        requested_data=json.dumps({"archived_at": str(today), "automation": automation}),
+        actor_id=str(actor.id),
+        issue_id=str(issue.id),
+        project_id=str(issue.project_id),
+        current_instance=json.dumps(IssueSerializer(issue).data, cls=DjangoJSONEncoder),
+        epoch=int(timezone.now().timestamp()),
+        notification=True,
+        origin=origin,
+    )
+    issue.archived_at = today
+    with impersonate(actor):
+        issue.save()
+    return issue
 
 
 def restore_work_item(actor, issue, origin=None):

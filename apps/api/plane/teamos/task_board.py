@@ -203,6 +203,7 @@ def meta(access):
             "can_reassign": values["can_reassign"],
             "visible_department_ids": scope.visible,
             "assignable_department_ids": scope.assignable,
+            "can_run_rules": access.can("can_edit_chart"),
         },
     }
 

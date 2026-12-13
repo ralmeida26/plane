@@ -495,7 +495,16 @@ export type TTeamosTasksMeta = {
     can_reassign: boolean;
     visible_department_ids: string[] | null;
     assignable_department_ids: string[] | null;
+    /** An admin of the workspace, or a role that may edit the org chart: "Run the rules now". */
+    can_run_rules: boolean;
   };
+};
+
+/** What "Run the rules now" did (task_rules.run_now): each job's count or "failed: …", in words. */
+export type TTeamosRulesRun = {
+  ran: Record<string, number | string>;
+  summary: string;
+  failed: string[];
 };
 
 /** A task in a list (task_scope.rows, with what the caller may do with it). */
