@@ -6,7 +6,7 @@
 import type { TTeamosAuditPage } from "@/teamos/types";
 import { TeamosAPIService } from "./api.service";
 
-/** The audit trail of a workspace (apps/api/plane/teamos/views.py, AuditEndpoint), for whoever may edit the chart. */
+/** The audit trail of a workspace (apps/api/plane/teamos/views.py, AuditEndpoint), for whoever may manage the set-up, and the instance admin. */
 export class TeamosAuditService extends TeamosAPIService {
   /** One page, newest first: of one area ("chart"), from before a time when given, so many rows. */
   async getEntries(

@@ -26,6 +26,8 @@ import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useUser, useUserProfile } from "@/hooks/store/user";
 import { useInstance } from "@/hooks/store/use-instance";
+// teamos
+import { useTeamosInstanceAdmins } from "@/teamos/components/members/instance-admin";
 // components
 import SidebarDropdownItem from "./dropdown-item";
 
@@ -38,11 +40,14 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
   // store hooks
   const { toggleSidebar, toggleAnySidebarDropdown } = useAppTheme();
   const { config } = useInstance();
-  const { signOut } = useUser();
+  const { signOut, data: currentUser } = useUser();
   const { updateUserProfile } = useUserProfile();
   const { currentWorkspace: activeWorkspace, workspaces } = useWorkspace();
   // derived values
   const isWorkspaceCreationDisabled = config?.is_workspace_creation_disabled ?? false;
+  // teamos: Settings, Invite members and Workspace invites are the instance admin's only
+  const instanceAdmins = useTeamosInstanceAdmins(activeWorkspace?.slug ?? "");
+  const isInstanceAdmin = !!currentUser?.id && instanceAdmins.has(currentUser.id);
   // translation
   const { t } = useTranslation();
   // local state
@@ -158,6 +163,7 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
                     handleItemClick={handleItemClick}
                     handleWorkspaceNavigation={handleWorkspaceNavigation}
                     handleClose={handleClose}
+                    isInstanceAdmin={isInstanceAdmin}
                   />
                 ))}
               </div>
@@ -179,12 +185,14 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
                 render={<Link href="/create-workspace" className="min-h-8" />}
               />
             )}
-            <MenuItem
-              icon={<Icon icon={MailsOutline} />}
-              label={t("workspace_invites")}
-              render={<Link href="/invitations" className="min-h-8" />}
-              onClick={handleItemClick}
-            />
+            {isInstanceAdmin && (
+              <MenuItem
+                icon={<Icon icon={MailsOutline} />}
+                label={t("workspace_invites")}
+                render={<Link href="/invitations" className="min-h-8" />}
+                onClick={handleItemClick}
+              />
+            )}
             <MenuSeparator />
             <MenuItem
               variant="danger"

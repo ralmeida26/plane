@@ -3,8 +3,8 @@
 
 """Structure: the company's levels, departments and roles, and what each level and role may do.
 
-Every member of the workspace reads it (GET .../structure/); whoever may edit the org chart (a role or
-level with "Edit the org chart", or a workspace admin) changes it. Each change is checked against the
+Every member of the workspace reads it (GET .../structure/); only the instance admin changes it
+(permissions.py, Access.require_chart_editor), whatever their role in the workspace. Each change is checked against the
 role map first (rolemap.py, the check_* methods), so a refusal says why; it is saved with its audit row
 in one transaction, and the answer is the whole structure as it now is, so a page redraws from it.
 
@@ -37,7 +37,7 @@ LABELS = {
     "can_create_projects": "Create projects",
     "can_assign": "Assign work",
     "can_reassign": "Reassign work",
-    "can_edit_chart": "Edit the org chart",
+    "can_edit_chart": "Manage the company set-up",
     "assign_scope": "Assigns to",
     "assign_departments": "Named departments",
     "visibility_scope": "Sees",
@@ -222,8 +222,9 @@ def structure_of(access):
         }
 
     return {
-        "can_edit": access.can("can_edit_chart"),
-        "edit_refusal": access.refusal("can_edit_chart"),
+        "can_edit": access.edits_chart,
+        "edit_refusal": access.chart_refusal(),
+        "can_assign": access.assigns_designations,
         "levels": [
             {
                 "id": level["id"],

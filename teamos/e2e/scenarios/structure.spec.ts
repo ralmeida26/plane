@@ -20,13 +20,12 @@ const KEYS = [
 
 type Named = { name: string; rank?: number };
 
-const mayEdit = (person: ScenarioPerson) => person.expect.may["Edit the org chart"]?.[0] === "yes";
+/** Only the instance admin edits the org chart (permissions.py), whatever their role. */
+const mayEdit = (person: ScenarioPerson) => person.instance_admin === true;
 
 /** What the page says to someone who may not edit the chart, as our API words it (permissions.py). */
-const refusalFor = (person: ScenarioPerson) =>
-  person.role
-    ? `You may not edit the org chart: your role, ${person.role}, does not allow it.`
-    : "You may not edit the org chart: you are not in this workspace's org chart.";
+const refusal =
+  "You may not edit the org chart: only the instance admin changes its levels, departments, roles and people.";
 
 /** Opens Org structure from Plane's sidebar; an editor then opens one of its tabs (Roles is the first). */
 async function openStructure(page: Page, scenario: Scenario, tab = "Roles") {
@@ -47,7 +46,7 @@ const firstColumn = (part: ReturnType<Page["getByRole"]>) => part.locator("tbody
 
 /**
  * Each person reads the company's roles as reporting lines, each role in a box under the role it reports
- * to, with who holds it. Only those who may edit the org chart have the other parts (levels, departments,
+ * to, with who holds it. Only the instance admin, who alone edits the org chart, has the other parts (levels, departments,
  * permissions, logs) as tabs and the buttons to change them; the others have the Roles part alone, are
  * told why, and an address of another part opens Roles.
  */
@@ -70,7 +69,7 @@ for (const key of KEYS) {
     await expect(roles.getByText("Each box is a role, under the role it reports to.")).toBeVisible();
 
     if (!mayEdit(person)) {
-      await expect(page.getByText(refusalFor(person))).toBeVisible();
+      await expect(page.getByText(refusal)).toBeVisible();
       await expect(page.getByRole("tablist")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Add a role" })).toHaveCount(0);
       await page.goto(`/${scenario.slug}/teamos/structure/?part=logs`);
@@ -101,9 +100,8 @@ for (const key of KEYS) {
  * retires all three again.
  */
 test("Org structure, changed by an editor", async ({ scenario, signedIn }) => {
-  const editor =
-    scenario.people.find((p) => mayEdit(p) && p.plane_role !== "admin") ?? scenario.people.find((p) => mayEdit(p));
-  if (!editor) throw new Error(`${scenario.company.id} has nobody who may edit the org chart.`);
+  const editor = scenario.people.find((p) => mayEdit(p));
+  if (!editor) throw new Error(`${scenario.company.id} has no instance admin, who alone edits the org chart.`);
   const page = await signedIn(editor.key);
   // A retry runs in the same workspace, so the names differ each time.
   const tag = Date.now().toString(36);

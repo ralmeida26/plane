@@ -25,9 +25,11 @@ type TProps = {
   handleItemClick: () => void;
   handleWorkspaceNavigation: (workspace: IWorkspace) => void;
   handleClose: () => void;
+  /** teamos: only the instance admin sees Settings and Invite members. */
+  isInstanceAdmin: boolean;
 };
 const SidebarDropdownItem = observer(function SidebarDropdownItem(props: TProps) {
-  const { workspace, activeWorkspace, handleItemClick, handleWorkspaceNavigation, handleClose } = props;
+  const { workspace, activeWorkspace, handleItemClick, handleWorkspaceNavigation, handleClose, isInstanceAdmin } = props;
   // hooks
   const { t } = useTranslation();
   // derived values
@@ -72,7 +74,7 @@ const SidebarDropdownItem = observer(function SidebarDropdownItem(props: TProps)
           ) : null}
         </div>
       </Menu.Item>
-      {isActiveWorkspace && (
+      {isActiveWorkspace && isInstanceAdmin && (
         <div className="flex flex-wrap gap-2">
           {[EUserPermissions.ADMIN, EUserPermissions.MEMBER].includes(workspace?.role) && (
             <Menu.Item

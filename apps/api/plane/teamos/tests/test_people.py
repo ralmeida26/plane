@@ -71,7 +71,7 @@ class TestReading:
         body = client_for(company["handler"]).get(URL).json()
         assert names(body["people"]) == ["Harper", "Hugo", "Lena"]
         assert body["can_edit"] is False
-        assert body["edit_refusal"] == "You may not edit the org chart: your role, Handler, does not allow it."
+        assert body["edit_refusal"] == CHART_EDITOR_ONLY
         assert "roles" not in body and "can_be_added" not in body
         hugo = body["people"][1]
         assert hugo["role"]["name"] == "Handler" and hugo["manager"]["full_name"] == "Lena"
@@ -157,10 +157,20 @@ class TestAdding:
         assert "Newcomer" not in names(client_for(company["handler"]).get(URL).json()["people"])
         assert "Newcomer" in names(client_for(company["hr"]).get(URL).json()["people"])
 
+    def test_only_the_instance_admin_adds_people(self, company):
+        # A workspace admin, and a role that may manage the company set-up, edit the chart no more.
+        InstanceAdmin.objects.filter(user=company["hr"]).delete()
+        for who in ("admin", "hr"):
+            answer = self.add(company, who=who)
+            assert answer.status_code == 403 and answer.json() == {"error": CHART_EDITOR_ONLY, "code": "not_allowed"}
+        assert not Person.objects.filter(user=company["newcomer"]).exists()
+        body = client_for(company["admin"]).get(URL).json()
+        assert body["can_edit"] is False and "can_be_added" not in body
+        # Nor do they read what only an editor reads: other people's emails.
+        assert [p["email"] for p in body["people"]] == [None, None, None]
+
     def test_refusals_say_why(self, company):
-        assert self.add(company, who="handler").json()["error"] == (
-            "You may not edit the org chart: your role, Handler, does not allow it."
-        )
+        assert self.add(company, who="handler").json()["error"] == CHART_EDITOR_ONLY
         taken = self.add(company, user_id=str(company["handler"].id))
         assert taken.status_code == 409 and taken.json()["error"] == "Handler is already in the chart, as Hugo."
         stranger = self.add(company, user_id=str(user("stranger").id))

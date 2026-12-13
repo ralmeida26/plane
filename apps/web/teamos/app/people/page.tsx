@@ -21,7 +21,7 @@ import { toTeamosError } from "@/teamos/services/api.service";
 
 /**
  * /:workspaceSlug/teamos/people: everyone in the company's org chart, with their role, department and
- * manager. Whoever may edit the org chart adds people here, after a review of where they land.
+ * manager. The instance admin, who alone edits the org chart, adds people here, after a review of where they land.
  */
 function PeoplePage() {
   const { workspaceSlug } = useParams();
