@@ -1,3 +1,63 @@
+# Setting it up, step by step
+
+Run every command from the repository root.
+
+## 1. Set the three values in the env file
+
+In `teamos/deploy/plane.env` you set three values yourself:
+
+- `SECRET_KEY` and `LIVE_SERVER_SECRET_KEY`: run this once for each key and paste in what it prints:
+
+  ```bash
+  openssl rand -hex 32
+  ```
+
+- `TEAMOS_ADMIN_EMAIL`: the address of the super user (the instance admin). Only this address can set up God mode.
+
+Never paste the keys into a commit, an issue or a chat.
+
+## 2. Build the images
+
+```bash
+teamos/deploy/build-images.sh
+```
+
+This builds `web`, `admin` and `backend`, tagged `dev`. Docker must be running. The first build takes several minutes. After a code change, you can rebuild one image only, for example `teamos/deploy/build-images.sh dev backend`.
+
+## 3. Start the containers
+
+```bash
+docker compose -f deployments/cli/community/docker-compose.yml \
+     -f teamos/deploy/docker-compose.teamos.yml --env-file teamos/deploy/plane.env up -d
+```
+
+Check that they are up:
+
+```bash
+docker compose -f deployments/cli/community/docker-compose.yml \
+     -f teamos/deploy/docker-compose.teamos.yml --env-file teamos/deploy/plane.env ps
+```
+
+`migrator` runs Plane's migrations and ours, then exits: that is expected. If the stack was already running, `up -d` recreates the containers with the new values. A new `SECRET_KEY` signs everyone out.
+
+## 4. Set up God mode as the super user
+
+Open http://localhost/god-mode/ and fill in the setup form with the `TEAMOS_ADMIN_EMAIL` address. That account becomes the super user (the instance admin). God mode keeps its own password.
+
+## 5. Set up email (SMTP)
+
+In God mode, click **Email** in the sidebar and enter your SMTP server's details. Do this before anything else: people sign in to the web app with a code sent by email, so until email works nobody can sign in there.
+
+## 6. Create the workspace (the company)
+
+In God mode, click **Workspaces** in the sidebar, then **Create workspace**. One workspace is one company. Workspaces can be created only here, never from the web app.
+
+## 7. Sign in to the web app
+
+Open http://localhost and enter the super user's address (`TEAMOS_ADMIN_EMAIL`). TeamOS emails a code to that address: enter it to sign in. There is no password in the web app; every sign-in uses a new code.
+
+The company is ready. Invite its people from the workspace, then set up its structure in the TeamOS pages.
+
 # Running TeamOS
 
 TeamOS runs as Plane's own self-host installation, with three of Plane's images swapped for ours. Plane's compose file stays exactly as Plane ships it (`deployments/cli/community/docker-compose.yml`); `docker-compose.teamos.yml` here changes only the image of the six services that run our code.
