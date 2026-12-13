@@ -396,6 +396,93 @@ export type TTeamosTemplates = {
   field_types: Record<TTeamosTemplateField["type"], string>;
 };
 
+/** Where each part of a work item is in a hook's sender's JSON: "{alert.title}"; fields by the template's keys. */
+export type TTeamosHookMapping = Partial<Record<TTeamosHookTarget, string>> & { fields?: Record<string, string> };
+
+export type TTeamosHookTarget =
+  | "name"
+  | "description"
+  | "priority"
+  | "start_date"
+  | "target_date"
+  | "assignees"
+  | "external_id";
+
+export type TTeamosDeliveryResult = "created" | "updated" | "refused";
+
+/** An inbound webhook of a project (apps/api/plane/teamos/intake_hooks.py). Its secret is never in it. */
+export type TTeamosHook = {
+  id: string;
+  name: string;
+  about: string | null;
+  template: { id: string; name: string } | null;
+  template_removed: boolean;
+  mapping: TTeamosHookMapping;
+  paused: boolean;
+  /** Where another system sends its deliveries. */
+  url: string;
+  /** The secret's last four characters. */
+  secret_hint: string;
+  secret_made_at: string;
+  created_by_name: string | null;
+  updated_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+  last_delivery: { created_at: string; result: TTeamosDeliveryResult; status: number } | null;
+};
+
+/** GET …/projects/<id>/hooks/: the project's hooks, and what a hook's form offers. */
+export type TTeamosHooks = {
+  project: { id: string; name: string; identifier: string };
+  hooks: TTeamosHook[];
+  templates: {
+    id: string;
+    name: string;
+    is_default: boolean;
+    title: string | null;
+    fields: { key: string; label: string; type: string; required: boolean }[];
+  }[];
+  targets: { key: TTeamosHookTarget; label: string }[];
+  limits: { rate: string; max_delivery_bytes: number; max_hooks: number };
+};
+
+/** What a hook's form sends. */
+export type TTeamosHookInput = {
+  name?: string;
+  about?: string | null;
+  template_id?: string | null;
+  mapping?: TTeamosHookMapping;
+  paused?: boolean;
+};
+
+/** A hook with its secret: the answer that adds one or makes a new secret, the only time the secret is shown. */
+export type TTeamosHookWithSecret = { hook: TTeamosHook; secret: string };
+
+/** A delivery in a hook's log, with its result; a refused one has the reason the sender got. */
+export type TTeamosDelivery = {
+  id: string;
+  at: string;
+  status: number;
+  result: TTeamosDeliveryResult;
+  code: string | null;
+  reason: string | null;
+  work_item: { id: string; key: string; name: string; url: string; gone: "deleted" | "archived" | null } | null;
+  external_id: string | null;
+  sender: string | null;
+  size: number;
+  body_kept: boolean;
+};
+
+/** GET …/hooks/<id>/deliveries/: a page of the log, newest first. */
+export type TTeamosDeliveries = {
+  deliveries: TTeamosDelivery[];
+  more: boolean;
+  counts: Record<TTeamosDeliveryResult, number>;
+};
+
+/** GET …/hooks/<id>/deliveries/<delivery_id>/: one delivery, with what was sent when it was kept. */
+export type TTeamosDeliveryDetail = TTeamosDelivery & { body: string | null; body_note: string | null };
+
 /** One of the workspace's fields, which templates, task types and intake templates use (company_fields.py). */
 export type TTeamosWorkspaceField = {
   id: string;

@@ -25,6 +25,12 @@ fields; people's own changes to its state and assignees are kept) instead of mak
 
 Who: an admin of the project, or of the workspace, as for templates, sees, adds, changes and removes a project's
 hooks and makes a new secret; each change is in the audit trail (area "project").
+
+The delivery log (teamos_intake_delivery, record): every delivery to a hook that exists gets a row with its answer,
+written after the delivery's own transaction, so a refused one is kept with the reason the sender got. What was
+sent is kept with it when it carried the hook's secret and is at most BODY_KEPT bytes. A delivery the rate limit
+refused is not logged, so a flood writes nothing; nor is one to an address with no hook. The admin reads the log
+on the hook's page (list_deliveries, delivery_of).
 """
 
 import datetime
@@ -35,8 +41,11 @@ import re
 import secrets
 import uuid
 
+from django.core.exceptions import RequestDataTooBig
 from django.db import connection, transaction
+from django.db.models import Count
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework import exceptions, status
 from rest_framework.exceptions import ErrorDetail
 from rest_framework.permissions import AllowAny
@@ -46,9 +55,10 @@ from rest_framework.throttling import SimpleRateThrottle
 from . import system, work_item_templates, work_items
 from .errors import TeamosError
 from .field_values import person_name
-from .models import IntakeHook, WorkItemTemplate
+from .models import IntakeDelivery, IntakeHook, WorkItemTemplate
+from .models.intake import DeliveryResult
 from .permissions import Access
-from .plane import Issue, base_host, create_work_item, update_work_item
+from .plane import Issue, base_host, create_work_item, log_exception, update_work_item
 from .views import TeamosView, WorkspaceEndpoint
 from .work_tasks import a_text, invalid
 
@@ -56,6 +66,8 @@ NAME_LIMIT, ABOUT_LIMIT, PATTERN_LIMIT, EXTERNAL_ID_LIMIT, WORK_ITEM_NAME_LIMIT 
 MAX_HOOKS = 20
 MAX_DELIVERY = 256 * 1024  # bytes of JSON
 RATE = "120/min"  # deliveries a minute, per hook and sender
+BODY_KEPT = 64 * 1024  # bytes of a delivery kept in its log row
+LOG_PAGE, LOG_PAGE_MAX = 50, 200  # deliveries in a page of the log
 SECRET_PREFIX = "teamos_hook_"
 SOURCE_PREFIX = "teamos-hook:"  # a work item's external_source: SOURCE_PREFIX + the hook's id
 PRIORITIES = ("urgent", "high", "medium", "low", "none")
@@ -287,6 +299,7 @@ def hook_dict(request, hook):
         "updated_by_name": person_name(hook.updated_by) if hook.updated_by else None,
         "created_at": hook.created_at,
         "updated_at": hook.updated_at,
+        "last_delivery": hook.deliveries.order_by("-created_at").values("created_at", "result", "status").first(),
     }
 
 
@@ -483,7 +496,8 @@ def remove_hook(access, project_id, hook_id):
         )
     return {
         "removed": hook_id,
-        "message": f'Removed the hook "{name}". Its address no longer takes deliveries; the work items it made stay.',
+        "message": f'Removed the hook "{name}" and its delivery log. Its address no longer takes deliveries; '
+        "the work items it made stay.",
     }
 
 
@@ -492,8 +506,20 @@ def refused(message, code, status_code=status.HTTP_400_BAD_REQUEST):
     return TeamosError(message, code=code, status=status_code)
 
 
-def hook_for_delivery(hook_id, request):
+class Seen:
+    """What is known of a delivery as it goes, for its row in the log (record)."""
+
+    def __init__(self):
+        self.hook = None
+        self.trusted = False  # it carried the hook's secret
+        self.raw = None  # the body, once read
+        self.external_id = None
+        self.issue = None
+
+
+def hook_for_delivery(hook_id, request, seen):
     hook = IntakeHook.objects.select_related("project", "project__workspace", "template").filter(id=hook_id).first()
+    seen.hook = hook
     if hook is None:
         raise refused(
             "There is no hook at this address: it may have been removed. Ask for its new address.",
@@ -514,6 +540,7 @@ def hook_for_delivery(hook_id, request):
             "wrong_secret",
             status.HTTP_403_FORBIDDEN,
         )
+    seen.trusted = True
     project = hook.project
     if hook.paused:
         raise refused(
@@ -528,15 +555,29 @@ def hook_for_delivery(hook_id, request):
     return hook
 
 
-def payload_of(request):
-    if len(request.body or b"") > MAX_DELIVERY:
-        raise refused(
-            f"The delivery is larger than {MAX_DELIVERY // 1024} KB.",
-            "too_large",
-            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-        )
+def size_of(request):
+    """The delivery's size as its sender said it (Content-Length), before reading it."""
     try:
-        payload = json.loads(request.body or b"null")
+        return max(0, int(request.META.get("CONTENT_LENGTH") or 0))
+    except ValueError:
+        return 0
+
+
+def payload_of(request, seen):
+    too_large = refused(
+        f"The delivery is larger than {MAX_DELIVERY // 1024} KB.", "too_large", status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+    )
+    if size_of(request) > MAX_DELIVERY:
+        raise too_large  # not read: Plane refuses to read a body over its own limit (FILE_SIZE_LIMIT)
+    try:
+        raw = request.body or b""
+    except RequestDataTooBig:
+        raise too_large from None
+    seen.raw = raw
+    if len(raw) > MAX_DELIVERY:
+        raise too_large
+    try:
+        payload = json.loads(raw or b"null")
     except ValueError as problem:
         raise refused(f"The delivery is not JSON: {problem}.", "not_json") from None
     if not isinstance(payload, dict):
@@ -662,9 +703,9 @@ def update(hook, actor, access, issue, payload):
     return issue
 
 
-def deliver(request, hook_id):
-    hook = hook_for_delivery(hook_id, request)
-    payload = payload_of(request)
+def deliver(request, hook_id, seen):
+    hook = hook_for_delivery(hook_id, request, seen)
+    payload = payload_of(request, seen)
     project = hook.project
     actor = system.system_user(project.workspace)
     access = Access.of(actor, project.workspace.slug)
@@ -677,6 +718,7 @@ def deliver(request, hook_id):
         )
     template = template_in_use(project, hook.template)
     external_id = external_id_of(hook, payload)
+    seen.external_id = external_id
     with transaction.atomic():
         existing = None
         if external_id:
@@ -691,6 +733,7 @@ def deliver(request, hook_id):
                 .first()
             )
         if existing is not None:
+            seen.issue = existing
             if existing.archived_at is not None:
                 raise refused(
                     f'{project.identifier}-{existing.sequence_id}, which this hook made for "{external_id}", is '
@@ -699,9 +742,136 @@ def deliver(request, hook_id):
                     status.HTTP_409_CONFLICT,
                 )
             issue = update(hook, actor, access, existing, payload)
+            seen.issue = issue
             return Response(answer_for(request, hook, issue, created=False), status=status.HTTP_200_OK)
         issue = make(hook, actor, access, template, payload, external_id)
+        seen.issue = issue
     return Response(answer_for(request, hook, issue, created=True), status=status.HTTP_201_CREATED)
+
+
+def record(request, seen, response):
+    """The delivery's row in the log, once its answer is known. It is written after the delivery's own
+    transaction, so a refused delivery is kept with its reason. A failure here is logged and changes no answer."""
+    if seen.hook is None:
+        return
+    data = response.data if isinstance(response.data, dict) else {}
+    if response.status_code < 400:
+        result = DeliveryResult.CREATED if response.status_code == status.HTTP_201_CREATED else DeliveryResult.UPDATED
+        code = reason = None
+    else:
+        result = DeliveryResult.REFUSED
+        code = str(data.get("code") or "error")[:40]
+        reason = str(data.get("error") or "")
+    raw = seen.raw
+    body = raw.decode("utf-8", errors="replace") if seen.trusted and raw is not None and len(raw) <= BODY_KEPT else None
+    try:
+        IntakeDelivery.objects.create(
+            workspace_id=seen.hook.workspace_id,
+            hook_id=seen.hook.id,
+            status=response.status_code,
+            result=result,
+            code=code,
+            reason=reason,
+            work_item=seen.issue if seen.issue is not None and seen.issue.pk else None,
+            external_id=seen.external_id,
+            sender=(DeliveryRate().get_ident(request) or "")[:100] or None,
+            size=len(raw) if raw is not None else size_of(request),
+            body=body,
+        )
+    except Exception as problem:  # the hook removed meanwhile, or the database: the sender still gets its answer
+        log_exception(problem)
+
+
+# ---- the delivery log, for an admin ------------------------------------------------------------------
+def delivery_dict(delivery, slug, with_body=False):
+    issue, project = delivery.work_item, delivery.hook.project
+    item = None
+    if issue is not None:
+        key = f"{project.identifier}-{issue.sequence_id}"
+        item = {
+            "id": issue.id,
+            "key": key,
+            "name": issue.name,
+            "url": f"/{slug}/browse/{key}/",
+            "gone": "deleted" if issue.deleted_at else "archived" if issue.archived_at else None,
+        }
+    answer = {
+        "id": delivery.id,
+        "at": delivery.created_at,
+        "status": delivery.status,
+        "result": delivery.result,
+        "code": delivery.code,
+        "reason": delivery.reason,
+        "work_item": item,
+        "external_id": delivery.external_id,
+        "sender": delivery.sender,
+        "size": delivery.size,
+        "body_kept": delivery.body is not None,
+    }
+    if with_body:
+        answer["body"] = delivery.body
+        answer["body_note"] = (
+            None
+            if delivery.body is not None
+            else "Not kept: it did not carry the hook's secret."
+            if delivery.code in ("no_secret", "wrong_secret")
+            else f"Not kept: it is larger than {BODY_KEPT // 1024} KB."
+            if delivery.size > BODY_KEPT
+            else "Not kept."
+        )
+    return answer
+
+
+def list_deliveries(access, project_id, hook_id, query):
+    """A page of the hook's log, newest first. Query: result (created, updated or refused), before (a delivery's
+    time, for the next page), limit."""
+    project = work_items.project_of(access, project_id)
+    require_admin(access, project)
+    hook = hook_of(project, hook_id)
+    rows = IntakeDelivery.objects.filter(hook=hook).select_related("work_item", "hook__project")
+    result = (query.get("result") or "").strip()
+    if result:
+        if result not in DeliveryResult.values:
+            raise invalid("result", f'Result: choose one of {", ".join(DeliveryResult.values)}, not "{result}".')
+        rows = rows.filter(result=result)
+    before = (query.get("before") or "").strip()
+    if before:
+        moment = parse_datetime(before)
+        if moment is None:
+            raise invalid("before", f'Before: "{before}" is not a time; send a delivery\'s "at" as it came.')
+        rows = rows.filter(created_at__lt=moment)
+    try:
+        limit = min(LOG_PAGE_MAX, max(1, int(query.get("limit") or LOG_PAGE)))
+    except ValueError:
+        raise invalid("limit", f"Limit: a number from 1 to {LOG_PAGE_MAX}.") from None
+    page = list(rows.order_by("-created_at")[: limit + 1])
+    counts = dict(
+        IntakeDelivery.objects.filter(hook=hook)
+        .values_list("result")
+        .annotate(n=Count("id"))
+        .values_list("result", "n")
+    )
+    return {
+        "deliveries": [delivery_dict(d, project.workspace.slug) for d in page[:limit]],
+        "more": len(page) > limit,
+        "counts": {r: counts.get(r, 0) for r in DeliveryResult.values},
+    }
+
+
+def delivery_of(access, project_id, hook_id, delivery_id):
+    project = work_items.project_of(access, project_id)
+    require_admin(access, project)
+    hook = hook_of(project, hook_id)
+    delivery = (
+        IntakeDelivery.objects.select_related("work_item", "hook__project").filter(hook=hook, id=delivery_id).first()
+    )
+    if delivery is None:
+        raise TeamosError(
+            "There is no such delivery in this hook's log: it may have been removed with old entries. Reload the page.",
+            code="not_found",
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    return delivery_dict(delivery, project.workspace.slug, with_body=True)
 
 
 # ---- the endpoints ----------------------------------------------------------------------------------
@@ -733,7 +903,13 @@ class HookDelivery(TeamosView):
         raise exc
 
     def post(self, request, hook_id):
-        return deliver(request, hook_id)
+        seen = Seen()
+        try:
+            response = deliver(request, hook_id, seen)
+        except Exception as exc:
+            response = self.handle_exception(exc)
+        record(request, seen, response)
+        return response
 
 
 class HookList(WorkspaceEndpoint):
@@ -769,3 +945,19 @@ class HookSecret(WorkspaceEndpoint):
 
     def post(self, request, slug, project_id, hook_id):
         return Response(replace_secret(request, self.access, project_id, hook_id), status=status.HTTP_200_OK)
+
+
+class HookDeliveries(WorkspaceEndpoint):
+    """GET …/projects/<project_id>/hooks/<id>/deliveries/: the hook's delivery log, newest first."""
+
+    def get(self, request, slug, project_id, hook_id):
+        return Response(
+            list_deliveries(self.access, project_id, hook_id, request.query_params), status=status.HTTP_200_OK
+        )
+
+
+class HookDeliveryDetail(WorkspaceEndpoint):
+    """GET …/projects/<project_id>/hooks/<id>/deliveries/<delivery_id>/: one delivery, with what was sent."""
+
+    def get(self, request, slug, project_id, hook_id, delivery_id):
+        return Response(delivery_of(self.access, project_id, hook_id, delivery_id), status=status.HTTP_200_OK)

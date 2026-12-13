@@ -1,8 +1,8 @@
 # Copyright (c) 2026-present Axxion and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Inbound webhooks (intake_hooks.py): a project's hooks, their secret and mapping, and deliveries from another
-system, which make or update a work item as the System user through the template's rules."""
+"""Inbound webhooks (intake_hooks.py): a project's hooks, their secret and mapping, deliveries from another
+system, which make or update a work item as the System user through the template's rules, and the delivery log."""
 
 import json
 
@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 
 from plane.db.models import Issue
 from plane.teamos import intake_hooks
-from plane.teamos.models import Audit, FieldValue, IntakeHook
+from plane.teamos.models import Audit, FieldValue, IntakeDelivery, IntakeHook
 from plane.teamos.system import USERNAME
 
 from .harbour import client_for
@@ -294,3 +294,119 @@ class TestDeliveries:
             "Too many deliveries to this hook: at most 2 a minute from one sender."
         )
         assert int(slowed["Retry-After"]) >= 1
+
+
+def log(claims, hook, who="head", **query):
+    return client_for(claims[who]).get(f"{url(claims)}{hook['id']}/deliveries/", query)
+
+
+def entry(claims, hook, delivery_id):
+    return client_for(claims["head"]).get(f"{url(claims)}{hook['id']}/deliveries/{delivery_id}/")
+
+
+@pytest.mark.django_db
+class TestDeliveryLog:
+    def test_each_delivery_is_logged_with_its_result_and_reason(self, claims):
+        hook, secret = made(claims)
+        made_one = send(hook, ALERT, secret)
+        assert made_one.status_code == 201
+        assert send(hook, again(ALERT, title="Disk still full"), secret).status_code == 200
+        before = Issue.objects.filter(project=claims["project"]).count()
+        missing = send(hook, again(ALERT, id="B-1", place={}), secret)
+        assert missing.status_code == 400
+        assert Issue.objects.filter(project=claims["project"]).count() == before
+        assert send(hook, ALERT, "teamos_hook_wrong").status_code == 403
+        assert send(hook, ALERT).status_code == 401
+        assert send(hook, None, secret, raw="nope").status_code == 400
+
+        answer = log(claims, hook)
+        assert answer.status_code == 200
+        page = answer.json()
+        assert secret not in json.dumps(page)
+        assert [(d["result"], d["status"], d["code"]) for d in page["deliveries"]] == [
+            ("refused", 400, "not_json"),
+            ("refused", 401, "no_secret"),
+            ("refused", 403, "wrong_secret"),
+            ("refused", 400, missing.json()["code"]),
+            ("updated", 200, None),
+            ("created", 201, None),
+        ]
+        assert page["counts"] == {"created": 1, "updated": 1, "refused": 4}
+        assert page["more"] is False
+        refused, updated, created = page["deliveries"][3], page["deliveries"][4], page["deliveries"][5]
+        assert refused["reason"] == missing.json()["error"]
+        assert refused["external_id"] == "B-1" and refused["work_item"] is None
+        key = made_one.json()["work_item"]["key"]
+        assert created["work_item"]["key"] == key and updated["work_item"]["key"] == key
+        assert created["work_item"]["url"] == f"/harbour/browse/{key}/"
+        assert created["work_item"]["name"] == "Disk still full" and created["work_item"]["gone"] is None
+        assert created["external_id"] == "A-17" and created["body_kept"] is True and created["size"] > 0
+
+        kept = entry(claims, hook, created["id"]).json()
+        assert json.loads(kept["body"]) == ALERT and kept["body_note"] is None
+        assert entry(claims, hook, page["deliveries"][0]["id"]).json()["body"] == "nope"
+        wrong = entry(claims, hook, page["deliveries"][2]["id"]).json()
+        assert wrong["body"] is None and wrong["body_note"] == "Not kept: it did not carry the hook's secret."
+        assert wrong["reason"] == (
+            "This is not the hook's secret: it may have been replaced by a new one. Ask an admin of the project for it."
+        )
+
+    def test_an_archived_work_item_is_named_in_the_refusal(self, claims):
+        hook, secret = made(claims)
+        first = send(hook, ALERT, secret).json()["work_item"]
+        Issue.objects.filter(id=first["id"]).update(archived_at="2026-12-01")
+        assert send(hook, ALERT, secret).status_code == 409
+        latest = log(claims, hook).json()["deliveries"][0]
+        assert latest["result"] == "refused" and latest["code"] == "archived"
+        assert latest["work_item"]["key"] == first["key"] and latest["work_item"]["gone"] == "archived"
+
+    def test_a_large_body_is_not_kept_and_too_large_is_refused_unread(self, claims):
+        hook, secret = made(claims)
+        long = again(ALERT, message="x" * (70 * 1024))
+        assert send(hook, long, secret).status_code == 201
+        assert send(hook, None, secret, raw="{" + " " * (300 * 1024) + "}").status_code == 413
+        too_large, large = log(claims, hook).json()["deliveries"]
+        assert too_large["code"] == "too_large" and too_large["size"] > 300 * 1024
+        assert too_large["reason"] == "The delivery is larger than 256 KB."
+        note = entry(claims, hook, large["id"]).json()
+        assert note["body"] is None and note["body_note"] == "Not kept: it is larger than 64 KB."
+
+    def test_the_rate_limit_and_unknown_addresses_write_nothing(self, claims, monkeypatch):
+        monkeypatch.setattr(intake_hooks, "RATE", "1/min")
+        hook, secret = made(claims)
+        assert send(hook, ALERT, secret).status_code == 201
+        assert send(hook, again(ALERT, id="R-2"), secret).status_code == 429
+        assert send({"id": "00000000-0000-0000-0000-000000000000"}, ALERT, secret).status_code == 404
+        assert IntakeDelivery.objects.count() == 1
+
+    def test_pages_and_filters(self, claims):
+        hook, secret = made(claims)
+        for n in range(3):
+            send(hook, again(ALERT, id=f"P-{n}"), secret)
+        send(hook, ALERT)
+        assert [d["result"] for d in log(claims, hook, result="refused").json()["deliveries"]] == ["refused"]
+        first = log(claims, hook, limit=2).json()
+        assert len(first["deliveries"]) == 2 and first["more"] is True
+        rest = log(claims, hook, limit=2, before=first["deliveries"][-1]["at"]).json()
+        assert [d["external_id"] for d in rest["deliveries"]] == ["P-1", "P-0"] and rest["more"] is False
+        assert log(claims, hook, result="lost").json()["error"] == (
+            'Result: choose one of created, updated, refused, not "lost".'
+        )
+        assert log(claims, hook, before="yesterday").json()["error"] == (
+            'Before: "yesterday" is not a time; send a delivery\'s "at" as it came.'
+        )
+
+    def test_only_admins_read_it_and_it_goes_with_the_hook(self, claims):
+        hook, secret = made(claims)
+        send(hook, ALERT, secret)
+        refused = log(claims, hook, who="handler")
+        assert refused.status_code == 403
+        assert refused.json()["error"] == (
+            "Only an admin of the Claims project, or of the workspace, sees and changes its hooks."
+        )
+        listed = client_for(claims["head"]).get(url(claims)).json()["hooks"][0]
+        assert listed["last_delivery"]["result"] == "created" and listed["last_delivery"]["status"] == 201
+        assert client_for(claims["head"]).delete(f"{url(claims)}{hook['id']}/").status_code == 200
+        assert IntakeDelivery.objects.count() == 0
+        gone = entry(claims, hook, "00000000-0000-0000-0000-000000000000")
+        assert gone.status_code == 404
