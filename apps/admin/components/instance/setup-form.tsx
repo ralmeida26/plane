@@ -21,6 +21,7 @@ import { getPasswordStrength, validatePersonName, validateCompanyName } from "@p
 // components
 import { AuthHeader } from "@/app/(all)/(home)/auth-header";
 import { FormHeader } from "./form-header";
+import { setupRefusal } from "@/teamos/setup-refusal"; // TEAMOS: why the setup was sent back
 // hooks
 import { useCsrfToken } from "@/hooks/use-csrf-token";
 
@@ -71,6 +72,7 @@ export function InstanceSetupForm() {
   const isTelemetryEnabledParam = telemetryParam ? telemetryParam === "True" : undefined;
   const errorCode = searchParams?.get("error_code") || undefined;
   const errorMessage = searchParams?.get("error_message") || undefined;
+  const teamosRefusal = setupRefusal(searchParams?.get("teamos_refusal")); // TEAMOS: only TEAMOS_ADMIN_EMAIL
   // state
   const [showPassword, setShowPassword] = useState({
     password: false,
@@ -144,6 +146,9 @@ export function InstanceSetupForm() {
             heading="Setup your Plane Instance"
             subHeading="Post setup you will be able to manage this Plane instance."
           />
+          {/* TEAMOS: begin (why the setup was sent back: only TEAMOS_ADMIN_EMAIL sets up God mode) */}
+          {teamosRefusal && <Banner placement="inline" variant="danger" description={teamosRefusal} />}
+          {/* TEAMOS: end */}
           {errorData.type &&
             errorData?.message &&
             ![EErrorCodes.INVALID_EMAIL, EErrorCodes.INVALID_PASSWORD].includes(errorData.type) && (

@@ -14,5 +14,5 @@ const OURS = "../teamos/app";
  * beside its own settings pages, so they get its sign-in check, sidebar and header.
  */
 export const teamosAdminRoutes: RouteConfigEntry[] = [
-  layout(`${OURS}/layout.tsx`, [route("teamos", `${OURS}/page.tsx`)]),
+  layout(`${OURS}/layout.tsx`, [route("people", `${OURS}/people/page.tsx`)]),
 ];

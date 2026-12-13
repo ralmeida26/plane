@@ -33,6 +33,7 @@ from plane.db.models import User, Profile
 from plane.utils.cache import cache_response, invalidate_cache
 from plane.authentication.utils.login import user_login
 from plane.authentication.utils.host import base_host, user_ip
+from plane.teamos import instance_setup as teamos_instance_setup  # TEAMOS: only TEAMOS_ADMIN_EMAIL sets up God mode
 from plane.authentication.rate_limit import throttle_auth_redirect
 from plane.authentication.utils.password import is_password_strong
 from plane.authentication.adapter.error import (
@@ -173,6 +174,9 @@ class InstanceAdminSignUpEndpoint(View):
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
+
+        if refusal := teamos_instance_setup.refuse(request, email):  # TEAMOS: not the address in TEAMOS_ADMIN_EMAIL
+            return refusal  # TEAMOS: back to the form, with the reason
 
         # Check if already a user exists or not
         # Existing user

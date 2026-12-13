@@ -16,7 +16,7 @@ from .views import (
     NoSuchEndpoint,
     TeamosEndpoint,
 )
-from .instance import WorkspaceLimit
+from .instance import InstanceDepartments, InstanceLevels, InstancePeople, InstanceRoles, WorkspaceLimit
 from .structure import (
     DepartmentDetail,
     DepartmentList,
@@ -35,6 +35,10 @@ urlpatterns = [
     path("", TeamosEndpoint.as_view(), name="teamos"),
     # God mode (instance.py): Plane reads God mode's session for an address with "instances" in it
     path("instances/workspace-limit/", WorkspaceLimit.as_view(), name="teamos-workspace-limit"),
+    path("instances/people/", InstancePeople.as_view(), name="teamos-instance-people"),
+    path("instances/structure/departments/", InstanceDepartments.as_view(), name="teamos-instance-departments"),
+    path("instances/structure/levels/", InstanceLevels.as_view(), name="teamos-instance-levels"),
+    path("instances/structure/roles/", InstanceRoles.as_view(), name="teamos-instance-roles"),
     path("workspaces/<str:slug>/me/", MyAccessEndpoint.as_view(), name="teamos-me"),
     path("workspaces/<str:slug>/audit/", AuditEndpoint.as_view(), name="teamos-audit"),
     # Plane's Members settings: whose place is locked and reactivating (members.py), when each invitation expires and

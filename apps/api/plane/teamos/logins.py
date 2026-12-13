@@ -86,9 +86,10 @@ def waiting(workspace, rolemap, members):
 
 
 # ---- the rules ----------------------------------------------------------------------------------
-def check_email(workspace, rolemap, email, person_id=None, members=None):
+def check_email(workspace, rolemap, email, person_id=None, members=None, inviting=False):
     """Invite first: a person's email is that of a member of the workspace or of an invitation, and no
-    other person who has not left has it. Returns (the email as given, trimmed; the member with it, or None)."""
+    other person who has not left has it. Returns (the email as given, trimmed; the member with it, or None).
+    inviting: the address is invited in the same save (invitations.check_new), so it need not be yet."""
     email = (email or "").strip()
     if not email:
         raise invalid(
@@ -98,7 +99,7 @@ def check_email(workspace, rolemap, email, person_id=None, members=None):
         raise invalid("email", f"{email!r} is not an email address.")
     members = members_of(workspace) if members is None else members
     member = next((user for user in members.values() if lower(user.email) == lower(email)), None)
-    if member is None and lower(email) not in invitations_of(workspace):
+    if member is None and not inviting and lower(email) not in invitations_of(workspace):
         raise invalid(
             "email",
             f"Invite {email} to the workspace first, in Plane's workspace settings (Members): only a member, or "
