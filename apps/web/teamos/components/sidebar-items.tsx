@@ -15,6 +15,7 @@ import {
   BuildingOutline,
   HierarchyOutline,
   MembersOutline,
+  ShieldOutline,
   WorkgraphOutline,
 } from "@makeplane/propel/icons";
 import { EUserPermissionsLevel } from "@plane/constants";
@@ -22,7 +23,9 @@ import { EUserWorkspaceRoles } from "@plane/types";
 import { joinUrlPath } from "@plane/utils";
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useUserPermissions } from "@/hooks/store/user";
+import { useTeamosAccess } from "@/teamos/hooks/use-teamos";
 import { notificationsService, unreadKey } from "@/teamos/services/notifications.service";
+import type { TTeamosPermission } from "@/teamos/types";
 
 type TeamosSidebarItem = {
   key: string;
@@ -34,6 +37,8 @@ type TeamosSidebarItem = {
   icon: ReactNode;
   /** Whether the item is the current page: this page alone, or this page and the pages under it. */
   exact: boolean;
+  /** A TeamOS permission the person needs too (an admin of the workspace has every one). */
+  permission?: TTeamosPermission;
 };
 
 const EVERYONE = [EUserWorkspaceRoles.ADMIN, EUserWorkspaceRoles.MEMBER, EUserWorkspaceRoles.GUEST];
@@ -80,6 +85,15 @@ export const TEAMOS_SIDEBAR_ITEMS: TeamosSidebarItem[] = [
     icon: <HierarchyOutline className="size-4 flex-shrink-0" />,
     exact: false,
   },
+  {
+    key: "teamos-admin",
+    label: "Admin",
+    href: "/teamos/admin/",
+    access: [EUserWorkspaceRoles.ADMIN, EUserWorkspaceRoles.MEMBER],
+    icon: <ShieldOutline className="size-4 flex-shrink-0" />,
+    exact: false,
+    permission: "can_edit_chart",
+  },
 ];
 
 const trimmed = (path: string) => path.replace(/\/+$/, "");
@@ -101,6 +115,12 @@ export const TeamosSidebarItems = observer(function TeamosSidebarItems() {
   const { allowPermissions } = useUserPermissions();
   const { toggleSidebar, isExtendedSidebarOpened, toggleExtendedSidebar } = useAppTheme();
   const slug = workspaceSlug?.toString() || "";
+  const { can, fetchAccess } = useTeamosAccess();
+  useSWR(slug ? `TEAMOS_ACCESS_${slug}` : null, () => fetchAccess(slug), {
+    revalidateIfStale: false,
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  });
   // The unread count beside "Notifications", read again each minute and whenever the window comes back.
   const { data: unread } = useSWR(
     slug ? unreadKey(slug) : null,
@@ -115,32 +135,34 @@ export const TeamosSidebarItems = observer(function TeamosSidebarItems() {
 
   return (
     <>
-      {TEAMOS_SIDEBAR_ITEMS.filter((item) => allowPermissions(item.access, EUserPermissionsLevel.WORKSPACE, slug)).map(
-        (item) => {
-          const href = joinUrlPath(slug, item.href);
-          return (
-            <ListItem key={item.key} density="comfortable">
-              <ListItemLink
-                href={href}
-                render={<Link href={href} />}
-                onClick={handleLinkClick}
-                aria-current={isCurrent(item, pathname, href) ? "page" : undefined}
-              >
-                {item.icon}
-                <ListItemLabel>{item.label}</ListItemLabel>
-                {item.key === "teamos-notifications" && !!unread && (
-                  <span
-                    aria-label={`${unread} unread`}
-                    className="ml-auto rounded-full bg-accent-primary px-1.5 text-body-xs-medium text-on-color"
-                  >
-                    {unread > 99 ? "99+" : unread}
-                  </span>
-                )}
-              </ListItemLink>
-            </ListItem>
-          );
-        }
-      )}
+      {TEAMOS_SIDEBAR_ITEMS.filter(
+        (item) =>
+          allowPermissions(item.access, EUserPermissionsLevel.WORKSPACE, slug) &&
+          (!item.permission || can(slug, item.permission))
+      ).map((item) => {
+        const href = joinUrlPath(slug, item.href);
+        return (
+          <ListItem key={item.key} density="comfortable">
+            <ListItemLink
+              href={href}
+              render={<Link href={href} />}
+              onClick={handleLinkClick}
+              aria-current={isCurrent(item, pathname, href) ? "page" : undefined}
+            >
+              {item.icon}
+              <ListItemLabel>{item.label}</ListItemLabel>
+              {item.key === "teamos-notifications" && !!unread && (
+                <span
+                  aria-label={`${unread} unread`}
+                  className="ml-auto rounded-full bg-accent-primary px-1.5 text-body-xs-medium text-on-color"
+                >
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
+            </ListItemLink>
+          </ListItem>
+        );
+      })}
     </>
   );
 });

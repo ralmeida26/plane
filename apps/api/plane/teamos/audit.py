@@ -5,6 +5,10 @@
 was, and the values before and after. Ported from test-plane's org/audit.py.
 
 Write the row inside the change's own transaction.atomic(), so it is saved only if the change is.
+
+What the trail shows (trail()) also has Plane's own history of the Tasks project's work items, as test-plane's
+audit log viewer had it (org/home.py): who made, moved, gave, archived or deleted a task, in Plane's screens or
+ours, with the "tickets" area.
 """
 
 import datetime
@@ -18,11 +22,26 @@ from django.db.models import Q
 from .errors import TeamosError
 from .models import Audit
 from .models.activity import AuditArea
+from .plane import IssueActivity
 from .system import NAME
 
 SYSTEM = NAME  # the name of an audit row TeamOS wrote by itself
 SUMMARY_LIMIT = 1000
 PAGE_SIZE, MAX_PAGE_SIZE = 100, 300
+# Plane's history rows the trail shows, and how many it reads to search words in them.
+PLANE_FIELDS = (
+    "state",
+    "assignees",
+    "target_date",
+    "start_date",
+    "priority",
+    "name",
+    "description",
+    "archived_at",
+    "labels",
+    "parent",
+)
+PLANE_SEARCHED = 2000
 
 
 def actor_name(user):
@@ -77,32 +96,27 @@ def parse_date(query, field):
         raise bad_input(field, f"{field} must be a date (YYYY-MM-DD).") from None
 
 
-def entries(workspace, query):
-    """One page of the trail, newest first, filtered by the request's query: area, entity, from and
-    to (dates in the workspace's time zone), q (words in the summary or the actor's name), before
-    (the next_before of the page above) and limit. Returns (rows, next_before)."""
-    rows = Audit.objects.filter(workspace=workspace)
-    area = query.get("area")
-    if area:
-        if area not in AuditArea.values:
-            raise bad_input("area", f"area must be one of: {', '.join(AuditArea.values)}.")
-        rows = rows.filter(area=area)
-    if query.get("entity"):
-        try:
-            rows = rows.filter(entity_id=uuid.UUID(query["entity"]))
-        except ValueError:
-            raise bad_input("entity", "entity must be an id (a UUID).") from None
+def a_limit(query):
+    try:
+        limit = int(query.get("limit") or PAGE_SIZE)
+    except ValueError:
+        raise bad_input("limit", "limit must be a whole number.") from None
+    if not 1 <= limit <= MAX_PAGE_SIZE:
+        raise bad_input("limit", f"limit must be between 1 and {MAX_PAGE_SIZE}.")
+    return limit
+
+
+def window(rows, workspace, query, at="created_at"):
+    """The rows within the request's from, to (dates in the workspace's time zone) and before."""
     zone = ZoneInfo(workspace.timezone or "UTC")
     start, end = parse_date(query, "from"), parse_date(query, "to")
     if start and end and end < start:
         raise bad_input("to", "to cannot be before from.")
     if start:
-        rows = rows.filter(created_at__gte=datetime.datetime.combine(start, datetime.time.min, tzinfo=zone))
+        rows = rows.filter(**{f"{at}__gte": datetime.datetime.combine(start, datetime.time.min, tzinfo=zone)})
     if end:
         next_day = end + datetime.timedelta(days=1)
-        rows = rows.filter(created_at__lt=datetime.datetime.combine(next_day, datetime.time.min, tzinfo=zone))
-    for word in (query.get("q") or "").split():
-        rows = rows.filter(Q(summary__icontains=word) | Q(actor_name__icontains=word))
+        rows = rows.filter(**{f"{at}__lt": datetime.datetime.combine(next_day, datetime.time.min, tzinfo=zone)})
     if query.get("before"):
         try:
             before = datetime.datetime.fromisoformat(query["before"])
@@ -110,17 +124,132 @@ def entries(workspace, query):
             raise bad_input("before", "before must be a time, as next_before gives it.") from None
         if before.tzinfo is None:
             raise bad_input("before", "before must name its time zone, as next_before does.")
-        rows = rows.filter(created_at__lt=before)
+        rows = rows.filter(**{f"{at}__lt": before})
+    return rows
+
+
+def an_entity(query):
+    if not query.get("entity"):
+        return None
     try:
-        limit = int(query.get("limit") or PAGE_SIZE)
+        return uuid.UUID(query["entity"])
     except ValueError:
-        raise bad_input("limit", "limit must be a whole number.") from None
-    if not 1 <= limit <= MAX_PAGE_SIZE:
-        raise bad_input("limit", f"limit must be between 1 and {MAX_PAGE_SIZE}.")
-    page = list(rows.order_by("-created_at")[: limit + 1])
+        raise bad_input("entity", "entity must be an id (a UUID).") from None
+
+
+def own_rows(workspace, query):
+    """Our audit rows the request's query asks for: area, entity, from, to, q (words in the summary or the
+    actor's name) and before, newest first."""
+    rows = Audit.objects.filter(workspace=workspace)
+    area = query.get("area")
+    if area:
+        if area not in AuditArea.values:
+            raise bad_input("area", f"area must be one of: {', '.join(AuditArea.values)}.")
+        rows = rows.filter(area=area)
+    entity = an_entity(query)
+    if entity:
+        rows = rows.filter(entity_id=entity)
+    rows = window(rows, workspace, query)
+    for word in (query.get("q") or "").split():
+        rows = rows.filter(Q(summary__icontains=word) | Q(actor_name__icontains=word))
+    return rows.order_by("-created_at")
+
+
+def entries(workspace, query):
+    """One page of our own rows, newest first, and the next_before of the page below (or None)."""
+    limit = a_limit(query)
+    page = list(own_rows(workspace, query)[: limit + 1])
     more = len(page) > limit
     page = page[:limit]
     return page, (stamp(page[-1].created_at) if more else None)
+
+
+def plane_phrase(row):
+    """One row of Plane's history as what someone did, or None for a row the trail does not show."""
+    field, old, new = row.field, row.old_value, row.new_value
+    if field == "assignees":
+        return f"made {new or 'someone'} the owner" if row.new_identifier else f"removed {old or 'the owner'} as owner"
+    if field == "state":
+        return f"changed the state from {old} to {new}"
+    if field == "target_date":
+        return f"changed the deadline from {old or 'none'} to {new or 'none'}"
+    if field == "start_date":
+        return f"set the start date to {new or 'none'}"
+    if field == "priority":
+        return f"changed the priority from {old or 'none'} to {new or 'none'}"
+    if field == "name":
+        return "renamed the task"
+    if field == "description":
+        return "edited the description"
+    if field == "archived_at":
+        return "restored the task from the archive" if new == "restore" else "archived the task"
+    if field in ("labels", "parent"):
+        return f"changed the {field}"
+    if field is None and row.verb == "created":
+        return "created the task"
+    if row.verb == "deleted" and field in (None, "issue"):
+        return "deleted the task"
+    return None
+
+
+def plane_entries(workspace, query, limit):
+    """Plane's history of the Tasks project's work items as trail entries (area "tickets"), newest first: at most
+    limit, or, with words to find, those among the PLANE_SEARCHED newest that have them."""
+    from . import tasks_project
+
+    area = query.get("area")
+    project = tasks_project.project_of(workspace) if area in (None, "", AuditArea.TICKETS) else None
+    if project is None:
+        return []
+    rows = IssueActivity.objects.filter(project=project).filter(
+        Q(field__in=PLANE_FIELDS) | Q(field__isnull=True, verb="created") | Q(verb="deleted", field="issue")
+    )
+    entity = an_entity(query)
+    if entity:
+        rows = rows.filter(issue_id=entity)
+    rows = window(rows, workspace, query).select_related("actor", "issue").order_by("-created_at")
+    words = [word.lower() for word in (query.get("q") or "").split()]
+    out = []
+    for row in rows[: PLANE_SEARCHED if words else limit * 2 + 1]:
+        phrase = plane_phrase(row)
+        if phrase is None:
+            continue
+        issue = row.issue
+        key = f"{project.identifier}-{issue.sequence_id}" if issue else None
+        who = actor_name(row.actor) if row.actor else "Plane"
+        title = f" ({issue.name})" if issue else ""
+        summary = f"{key or 'A work item'}{title}: {who} {phrase}"
+        if words and not all(w in summary.lower() or w in who.lower() for w in words):
+            continue
+        out.append(
+            {
+                "id": row.id,
+                "at": row.created_at,
+                "actor": {"id": row.actor_id, "name": who},
+                "area": AuditArea.TICKETS,
+                "action": row.field or row.verb,
+                "entity_type": "work_item",
+                "entity_id": row.issue_id,
+                "summary": summary,
+                "before": None,
+                "after": None,
+                "source": "plane",
+                "key": key,
+            }
+        )
+        if len(out) > limit:
+            break
+    return out
+
+
+def trail(workspace, query):
+    """What the trail shows: one page of our rows and Plane's history of the Tasks project, newest first, and the
+    next_before of the page below (or None)."""
+    limit = a_limit(query)
+    own = [{**as_dict(row), "source": "teamos", "key": None} for row in own_rows(workspace, query)[: limit + 1]]
+    merged = sorted(own + plane_entries(workspace, query, limit), key=lambda e: e["at"], reverse=True)
+    page = merged[:limit]
+    return page, (stamp(page[-1]["at"]) if len(merged) > limit else None)
 
 
 def stamp(moment):

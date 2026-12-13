@@ -314,6 +314,9 @@ export type TTeamosAuditEntry = {
   summary: string;
   before: unknown;
   after: unknown;
+  /** "plane": a row of Plane's history of the Tasks project's work items, with the work item's key. */
+  source: "teamos" | "plane";
+  key: string | null;
 };
 
 /** A page of the audit trail; next_before reads the page below it, and is null on the last. */
@@ -406,15 +409,27 @@ export type TTeamosTemplates = {
     labels: { id: string; name: string; color: string }[];
     people: { id: string; name: string; display_name: string; role: number }[];
     roles: TTeamosTemplateRole[];
-    fields: {
-      id: string;
-      key: string;
-      label: string;
-      type: TTeamosTemplateField["type"];
-      options: { id: string; label: string }[];
-    }[];
+    fields: TTeamosWorkspaceField[];
   };
   field_types: Record<TTeamosTemplateField["type"], string>;
+};
+
+/** One of the workspace's fields, which templates, task types and intake templates use (company_fields.py). */
+export type TTeamosWorkspaceField = {
+  id: string;
+  key: string;
+  label: string;
+  type: TTeamosTemplateField["type"];
+  options: { id: string; label: string }[];
+};
+
+/** A field as an editor sends it: one of the workspace's (field_id), or a new one (label, type, options). */
+export type TTeamosTemplateFieldInput = {
+  field_id?: string;
+  label?: string;
+  type?: string;
+  options?: string[];
+  required: boolean;
 };
 
 /** What a template editor sends: a field is one of the workspace's (field_id) or a new one (label, type, options). */
@@ -430,7 +445,7 @@ export type TTeamosTemplateInput = {
   assignee_ids: string[];
   assignee_required: boolean;
   assignee_role_ids: string[];
-  fields: { field_id?: string; label?: string; type?: string; options?: string[]; required: boolean }[];
+  fields: TTeamosTemplateFieldInput[];
 };
 
 /** A template field of a work item, with its value (apps/api/plane/teamos/work_items.py, field_values.py). */
@@ -486,3 +501,152 @@ export type TTeamosRulesRun = {
   summary: string;
   failed: string[];
 };
+
+// ---- the Admin page ---------------------------------------------------------------------------------------
+/** GET …/admin/setup/ (admin.py): is the workspace ready for tasks. */
+export type TTeamosAdminSetup = {
+  project: { id: string; name: string; identifier: string; missing: string[] } | null;
+  /** An admin of the workspace: picks the Tasks project. */
+  can_pick: boolean;
+  states: { ready: boolean; missing: string[] };
+  people: { in_chart: number; members: number; not_members: string[]; without_login: string[] };
+  /** The jobs "Run the rules now" runs. */
+  rules: string[];
+};
+
+/** What follows a task type (task_types.py). */
+export type TTeamosTaskTypeTransition = {
+  id: string;
+  to_type_id: string;
+  to_type: string;
+  trigger: "completed" | "cancelled";
+  when_option_id: string | null;
+  /** "Field: answer", when only that answer leads on. */
+  when: string | null;
+};
+
+/** A schedule that makes tasks of a type. */
+export type TTeamosTaskSchedule = {
+  id: string;
+  department_id: string | null;
+  department: string | null;
+  title: string | null;
+  frequency: "daily" | "weekly" | "monthly" | "yearly";
+  interval: number;
+  /** Weekly: 0 (Monday) to 6 (Sunday). */
+  weekdays: number[] | null;
+  /** Monthly: 1 to 31, or -1 for the last day. */
+  month_day: number | null;
+  starts_on: string;
+  ends_on: string | null;
+  paused: boolean;
+};
+
+/** A task type (task_types.py as_dict). */
+export type TTeamosTaskType = {
+  id: string;
+  name: string;
+  description: string | null;
+  default_department_id: string | null;
+  default_department: string | null;
+  default_priority: string;
+  turnaround_days: number | null;
+  fields: TTeamosTemplateField[];
+  transitions: TTeamosTaskTypeTransition[];
+  schedules: TTeamosTaskSchedule[];
+  task_count: number;
+  updated_at: string;
+};
+
+/** GET …/task-types/: the types, and what they may choose from. */
+export type TTeamosTaskTypes = {
+  can_edit: boolean;
+  types: TTeamosTaskType[];
+  options: {
+    departments: { id: string; name: string }[];
+    fields: TTeamosWorkspaceField[];
+    priorities: string[];
+    field_types: Record<TTeamosTemplateField["type"], string>;
+    triggers: string[];
+    frequencies: string[];
+  };
+};
+
+/** What the task type editor sends. A number field sends what was typed when it is not a number, so the server
+ * says what is wrong with it. */
+export type TTeamosTaskTypeInput = {
+  name: string;
+  description: string | null;
+  default_department_id: string | null;
+  default_priority: string;
+  turnaround_days: number | string | null;
+  fields: TTeamosTemplateFieldInput[];
+  transitions: { to_type_id: string; trigger: string; when_option_id: string | null }[];
+  schedules: {
+    id?: string;
+    frequency: string;
+    interval: number | string;
+    weekdays: number[] | null;
+    month_day: number | string | null;
+    title: string | null;
+    department_id: string | null;
+    starts_on: string | null;
+    ends_on: string | null;
+    paused: boolean;
+  }[];
+};
+
+/** An intake template (intake_templates.py as_dict). */
+export type TTeamosIntakeTemplate = {
+  id: string;
+  name: string;
+  description: string | null;
+  title_pattern: string;
+  fields: TTeamosTemplateField[];
+  first_types: { id: string; name: string }[];
+  updated_at: string;
+};
+
+/** GET …/intake-templates/. */
+export type TTeamosIntakeTemplates = {
+  can_edit: boolean;
+  templates: TTeamosIntakeTemplate[];
+  options: {
+    fields: TTeamosWorkspaceField[];
+    field_types: Record<TTeamosTemplateField["type"], string>;
+    task_types: { id: string; name: string; has_department: boolean }[];
+  };
+};
+
+export type TTeamosIntakeTemplateInput = {
+  name: string;
+  description: string | null;
+  title_pattern: string;
+  fields: TTeamosTemplateFieldInput[];
+  first_type_ids: string[];
+};
+
+/** DELETE of a task type or an intake template: what to tell the person. */
+export type TTeamosRetired = { retired: boolean; message: string };
+
+/** A setting of the workspace (workspace_settings.py). */
+export type TTeamosWorkspaceSetting = {
+  key: string;
+  value: string | number;
+  default: string | number;
+  kind: "int" | "text";
+  label: string;
+  help: string;
+  min: number;
+  max: number;
+};
+
+/** GET …/settings/. */
+export type TTeamosWorkspaceSettings = {
+  settings: TTeamosWorkspaceSetting[];
+  can_edit: boolean;
+  terms: TTeamosTerms;
+};
+
+/** PATCH …/settings/: the settings, and the keys it saved. */
+export type TTeamosWorkspaceSettingsSaved = TTeamosWorkspaceSettings & { changed: string[] };

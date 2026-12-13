@@ -13,6 +13,7 @@ import { useTeamosPeople } from "@/teamos/hooks/use-teamos";
 
 /** The TeamOS pages under the home, by their address inside the workspace, as the breadcrumb names them. */
 const PAGES: Record<string, string> = {
+  admin: "Admin",
   chart: "My chart",
   notifications: "Notifications",
   people: "People",

@@ -23,10 +23,11 @@ type State = { id: string; group: string };
  * The task rules (apps/api/plane/teamos/task_rules.py) in the real stack: a change made through Plane's own API
  * reaches our reactions through Plane's worker. An admin picks a new Tasks project and makes two task types, the
  * second following the first; a member makes a task of the first, starts it in Plane (it gets a start date) and
- * date) and completes it (the task that follows is made).
+ * completes it (the task that follows is made). Then the admin runs the rules from the Admin page,
+ * which the member sees only if they may manage the company set-up.
  * The types are retired, and the project archived, at the end.
  */
-test("The task rules react to Plane's own changes", async ({ scenario, signedIn }) => {
+test("The task rules react to Plane's own changes, and run on demand", async ({ scenario, signedIn }) => {
   // It opens Plane's own pages several times: with the whole suite running, that takes about a minute.
   test.slow();
   const root = scenario.people.find((p) => p.plane_role === "admin");
@@ -100,6 +101,18 @@ test("The task rules react to Plane's own changes", async ({ scenario, signedIn 
       )
       .toBeGreaterThan(0);
 
+    // Run from the Admin page, by whoever may manage the company set-up.
+    await admin.goto(`/${scenario.slug}/teamos/admin/`);
+    await admin.getByRole("button", { name: "Run the rules now" }).click();
+    await expect(
+      admin.getByRole("region", { name: "Notifications" }).getByText("Ran the rules.").first()
+    ).toBeVisible();
+    await expect(admin.getByText(/^Ran the rules at /)).toBeVisible();
+    if (member.expect.may["Manage the company set-up"]?.[0] !== "yes") {
+      await page.goto(`/${scenario.slug}/teamos/admin/`);
+      await expect(page.getByText(/uses the Admin page\.$/)).toBeVisible();
+      await expect(page.getByRole("button", { name: "Run the rules now" })).toHaveCount(0);
+    }
   } finally {
     // One after another: the type that leads to the other first; then the project.
     await cleanup.reduce(
