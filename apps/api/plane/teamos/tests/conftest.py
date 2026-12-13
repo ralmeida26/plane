@@ -15,7 +15,7 @@ from plane.teamos.models import Department, Level, Person, Role
 from plane.tests.conftest import api_client, create_user, session_client, user_data, workspace  # noqa: F401
 from plane.tests.conftest_external import mock_celery, mock_redis  # noqa: F401
 
-from .harbour import LONG_AGO, client_for, user
+from .harbour import LONG_AGO, make_instance_admin, user
 
 
 @pytest.fixture
@@ -38,8 +38,8 @@ def issue(project, create_user):  # noqa: F811 (the fixtures imported above)
 
 @pytest.fixture
 def company(db, create_user):  # noqa: F811 (the fixture imported above)
-    """Harbour: a head of claims over a handler, an HR officer who may edit the chart, and a member who
-    is not in the chart."""
+    """Harbour: a head of claims over a handler, an HR officer who is the instance admin (so the one who edits
+    the chart) and whose role may manage the company set-up, and a member who is not in the chart."""
     ws = Workspace.objects.create(name="Harbour", owner=create_user, slug="harbour")
     people = {name: user(name) for name in ("head", "handler", "hr", "newcomer")}
     WorkspaceMember.objects.create(workspace=ws, member=create_user, role=20)
@@ -54,6 +54,7 @@ def company(db, create_user):  # noqa: F811 (the fixture imported above)
     officer = Role.objects.create(
         workspace=ws, department=hr_dept, level=staff, name="HR Officer", reports_to_role=head, can_edit_chart=True
     )
+    make_instance_admin(people["hr"])
     claims.lead_role = head
     claims.save()
     hr_dept.lead_role = officer

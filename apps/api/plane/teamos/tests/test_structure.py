@@ -8,10 +8,13 @@ import datetime
 
 import pytest
 
-from plane.teamos.models import Audit, Level, Person, Role
+from plane.db.models import Workspace, WorkspaceMember
+from plane.license.models import InstanceAdmin
+from plane.teamos.models import Audit, Department, Level, Person, Role
+from plane.teamos.permissions import CHART_EDITOR_ONLY
 from plane.teamos.rolemap import RoleMap, RuleError, parse_ladder
 
-from .harbour import LONG_AGO, client_for
+from .harbour import LONG_AGO, client_for, make_instance_admin, user
 
 TODAY = datetime.date(2026, 6, 1)
 
@@ -113,7 +116,7 @@ class TestReading:
         assert [level["name"] for level in body["levels"]] == ["Manager", "Staff"]
         assert [d["name"] for d in body["departments"]] == ["Claims", "People"]
         assert body["can_edit"] is False
-        assert body["edit_refusal"] == "You may not edit the org chart: your role, Handler, does not allow it."
+        assert body["edit_refusal"] == CHART_EDITOR_ONLY
         claims = body["departments"][0]
         assert claims["lead_person"]["full_name"] == "Lena" and claims["member_count"] == 2
         assert body["departments"][1]["path"] == ["Claims", "People"]
@@ -131,12 +134,76 @@ class TestReading:
         answer = client_for(company["handler"]).post(URL + "levels/", {"name": "Director"}, format="json")
         assert answer.status_code == 403
         assert answer.json() == {
-            "error": "You may not edit the org chart: your role, Handler, does not allow it.",
+            "error": CHART_EDITOR_ONLY,
             "code": "not_allowed",
         }
         outside = client_for(company["newcomer"]).post(URL + "departments/", {"name": "IT"}, format="json")
-        assert outside.json()["error"] == "You may not edit the org chart: you are not in this workspace's org chart."
+        assert outside.json()["error"] == CHART_EDITOR_ONLY
         assert not Level.objects.filter(name="Director").exists()
+
+    def test_only_the_instance_admin_changes_it(self, company):
+        # A workspace admin, and a role that may manage the company set-up, are refused.
+        InstanceAdmin.objects.filter(user=company["hr"]).delete()
+        for who in ("admin", "hr"):
+            client = client_for(company[who])
+            body = client.get(URL).json()
+            assert body["can_edit"] is False and body["edit_refusal"] == CHART_EDITOR_ONLY
+            role = str(company["handler_role"].id)
+            answer = client.patch(f"{URL}roles/{role}/", {"reports_to_role_id": None}, format="json")
+            assert answer.status_code == 403 and answer.json() == {"error": CHART_EDITOR_ONLY, "code": "not_allowed"}
+        assert Role.objects.get(id=company["handler_role"].id).reports_to_role_id == company["head_role"].id
+        # The instance admin edits it whatever their role in the workspace or the chart: Hugo is a member.
+        make_instance_admin(company["handler"])
+        assert client_for(company["handler"]).get(URL).json()["can_edit"] is True
+        # And reads the log of changes (the audit trail), which the Structure page shows them.
+        assert client_for(company["handler"]).get("/api/teamos/workspaces/harbour/audit/").status_code == 200
+
+
+@pytest.mark.django_db
+class TestTree:
+    def names(self, nodes):
+        return [n["name"] for n in nodes]
+
+    def test_every_member_reads_the_tree(self, company):
+        answer = client_for(company["handler"]).get(URL + "tree/")
+        assert answer.status_code == 200
+        tree = answer.json()["tree"]
+        assert self.names(tree) == ["Head of Claims"]
+        head = tree[0]
+        assert head["level"] == {"id": str(company["top"].id), "name": "Manager", "rank": 1}
+        assert head["department"] == {"id": str(company["claims"].id), "name": "Claims"}
+        assert head["holders"] == [{"id": str(Person.objects.get(full_name="Lena").id), "full_name": "Lena"}]
+        assert head["acting_person"] is None
+        assert self.names(head["children"]) == ["Handler", "HR Officer"]
+        handler = head["children"][0]
+        assert [p["full_name"] for p in handler["holders"]] == ["Hugo"] and handler["children"] == []
+
+    def test_the_tree_follows_each_change(self, company):
+        hr = client_for(company["hr"])
+        handler = f"{URL}roles/{company['handler_role'].id}/"
+        assert hr.patch(handler, {"reports_to_role_id": None}, format="json").status_code == 200
+        tree = hr.get(URL + "tree/").json()["tree"]
+        assert self.names(tree) == ["Head of Claims", "Handler"]
+        assert self.names(tree[0]["children"]) == ["HR Officer"]
+        head = str(company["head_role"].id)
+        assert hr.patch(handler, {"reports_to_role_id": head}, format="json").status_code == 200
+        assert self.names(hr.get(URL + "tree/").json()["tree"][0]["children"]) == ["Handler", "HR Officer"]
+
+    def test_only_the_reader_s_own_company(self, company):
+        """Someone from another workspace gets nothing of Harbour's, and their own tree has none of its roles."""
+        outsider = user("outsider")
+        dock = Workspace.objects.create(name="Dock", owner=outsider, slug="dock")
+        WorkspaceMember.objects.create(workspace=dock, member=outsider, role=20)
+        Role.objects.create(
+            workspace=dock,
+            department=Department.objects.create(workspace=dock, name="Yard"),
+            level=Level.objects.create(workspace=dock, name="Boss", rank=1),
+            name="Yard Boss",
+        )
+        client = client_for(outsider)
+        assert client.get(URL + "tree/").status_code == 403
+        own = client.get("/api/teamos/workspaces/dock/structure/tree/").json()["tree"]
+        assert self.names(own) == ["Yard Boss"] and own[0]["children"] == [] and own[0]["holders"] == []
 
 
 @pytest.mark.django_db
@@ -149,7 +216,7 @@ class TestLevels:
         assert audit.summary == 'Added the level "Director" at position 1' and audit.actor_name == "hr"
 
     def test_a_name_is_used_once(self, company):
-        answer = client_for(company["admin"]).post(URL + "levels/", {"name": "staff"}, format="json")
+        answer = client_for(company["hr"]).post(URL + "levels/", {"name": "staff"}, format="json")
         assert answer.status_code == 409
         assert answer.json() == {
             "error": 'There is already a level called "staff".',
@@ -261,7 +328,7 @@ class TestDepartmentsAndRoles:
         assert not Role.objects.filter(name="Senior Handler").exists()
 
     def test_change_a_role(self, company):
-        client = client_for(company["admin"])
+        client = client_for(company["hr"])
         answer = client.patch(
             URL + f"roles/{company['handler_role'].id}/",
             {"name": "Claims Handler", "can_assign": True, "make_lead": True},
@@ -278,7 +345,7 @@ class TestDepartmentsAndRoles:
         assert clash.json()["error"] == 'The company already has a role called "Head of Claims", in "Claims".'
 
     def test_a_role_moved_out_of_its_department_leads_it_no_more(self, company):
-        client = client_for(company["admin"])
+        client = client_for(company["hr"])
         it = client.post(URL + "departments/", {"name": "IT"}, format="json").json()["id"]
         client.patch(URL + f"roles/{company['head_role'].id}/", {"department_id": it}, format="json")
         company["claims"].refresh_from_db()
@@ -321,7 +388,7 @@ class TestDepartmentsAndRoles:
         assert client.delete(URL + f"departments/{empty}/").status_code == 200
 
     def test_merge_a_department_into_another(self, company):
-        client = client_for(company["admin"])
+        client = client_for(company["hr"])
         answer = client.post(
             URL + f"departments/{company['people_dept'].id}/merge/",
             {"into_department_id": str(company["claims"].id)},
@@ -334,7 +401,7 @@ class TestDepartmentsAndRoles:
 
     def test_a_role_name_is_used_once_in_the_company(self, company):
         # So a merge of departments never brings two roles of one name together.
-        answer = client_for(company["admin"]).post(
+        answer = client_for(company["hr"]).post(
             URL + "roles/",
             {"name": "handler", "department_id": str(company["people_dept"].id), "level_id": str(company["staff"].id)},
             format="json",

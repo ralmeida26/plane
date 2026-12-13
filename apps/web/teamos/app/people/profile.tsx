@@ -22,8 +22,8 @@ import type { TTeamosPersonCard } from "@/teamos/types";
 
 /**
  * /:workspaceSlug/teamos/people/:personId: a person's profile: their picture, where they sit in the
- * chart, who they report to, who reports to them, and their department. Whoever may edit the org chart
- * changes them here, after a review.
+ * chart, who they report to, who reports to them, and their department. The instance admin, who alone edits
+ * the org chart, changes them here, after a review.
  */
 function ProfilePage() {
   const { workspaceSlug, personId } = useParams();

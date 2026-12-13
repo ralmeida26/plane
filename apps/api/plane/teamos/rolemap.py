@@ -20,7 +20,7 @@ PERMISSION_ACTIONS = {
     "can_create_projects": "create projects",
     "can_assign": "assign work",
     "can_reassign": "reassign work",
-    "can_edit_chart": "edit the org chart",
+    "can_edit_chart": "manage the company set-up",
 }
 # A workspace admin may do everything.
 ALL_PERMISSIONS = {

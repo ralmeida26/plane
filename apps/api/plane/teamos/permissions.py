@@ -3,9 +3,10 @@
 
 """Who may do what in a workspace: Plane's own workspace role, plus the role map.
 
-A Plane workspace admin may do everything. Anyone else is what their place in the role map gives
-them (rolemap.py); someone who is not in the chart today may do what any Plane member may. A refusal
-says why, in words the person can act on.
+A Plane workspace admin may do everything but edit the org chart. Anyone else is what their place in
+the role map gives them (rolemap.py); someone who is not in the chart today may do what any Plane member
+may. Only the instance admin edits the org chart (its levels, departments, roles and people), and reads
+what only an editor of the chart reads. A refusal says why, in words the person can act on.
 """
 
 from zoneinfo import ZoneInfo
@@ -15,11 +16,18 @@ from rest_framework.permissions import BasePermission
 
 from . import audit
 from .errors import TeamosError
+from .members import is_instance_admin
 from .plane import ROLE, Workspace, WorkspaceMember
 from .rolemap import PERMISSION_ACTIONS, RoleMap
 
 PLANE_ROLES = {ROLE.ADMIN.value: "admin", ROLE.MEMBER.value: "member", ROLE.GUEST.value: "guest"}
 NOT_A_MEMBER = "You are not a member of this workspace."
+CHART_EDITOR_ONLY = (
+    "You may not edit the org chart: only the instance admin changes its levels, departments, roles and people."
+)
+DESIGNATION_ASSIGNERS_ONLY = (
+    "You may not give members their roles: only the instance admin and the admins of the workspace do."
+)
 
 
 def workspace_today(workspace):
@@ -36,6 +44,8 @@ class Access:
         self.plane_role = plane_role
         self.rolemap = rolemap
         self.person = rolemap.person_of_user(user.id)
+        # The instance admin alone edits the org chart, whatever their role in the workspace or the chart.
+        self.edits_chart = is_instance_admin(user.id)
         self.permissions, self.sources = rolemap.permissions(self.person, self.is_admin)
 
     @classmethod
@@ -77,6 +87,30 @@ class Access:
         if self.person is None:
             return f"You may not {action}: you are not in this workspace's org chart."
         return f"You may not {action}: your role, {self.role['name']}, does not allow it."
+
+    def chart_refusal(self):
+        """Why the user may not edit the org chart, or None when they may."""
+        return None if self.edits_chart else CHART_EDITOR_ONLY
+
+    @property
+    def assigns_designations(self):
+        """The super user (the instance admin) and the workspace's admins give members their roles in the chart."""
+        return self.edits_chart or self.is_admin
+
+    def designation_refusal(self):
+        return None if self.assigns_designations else DESIGNATION_ASSIGNERS_ONLY
+
+    def require_designation_assigner(self):
+        """Refuse with 403 and the reason unless the user is the instance admin or an admin of the workspace."""
+        reason = self.designation_refusal()
+        if reason:
+            raise TeamosError(reason, code="not_allowed", status=403)
+
+    def require_chart_editor(self):
+        """Refuse with 403 and the reason unless the user is the instance admin."""
+        reason = self.chart_refusal()
+        if reason:
+            raise TeamosError(reason, code="not_allowed", status=403)
 
     def record(self, area, action, entity_type, entity_id, summary, before=None, after=None):
         """Write an audit row for a change this user made here (audit.record)."""

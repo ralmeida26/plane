@@ -103,7 +103,7 @@ class InstanceAdminsEndpoint(WorkspaceEndpoint):
             {
                 "user_ids": members.instance_admins_of(self.access.workspace),
                 # Whether the signed-in user is the super user, who alone invites, promotes and changes admins.
-                "is_super_user": members.is_instance_admin(request.user.id),
+                "is_super_user": self.access.edits_chart,
             },
             status=status.HTTP_200_OK,
         )

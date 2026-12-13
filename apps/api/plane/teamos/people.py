@@ -75,7 +75,7 @@ class People:
         self.today = workspace_today(workspace)
         self.rolemap = rolemap or RoleMap.load(workspace.id, self.today)
         self.members = members_of(workspace)
-        self.can_edit = access.can("can_edit_chart")
+        self.can_edit = access.edits_chart
         me = next((p for p in self.rolemap.people.values() if p["user_id"] == access.user.id), None)
         self.me_id = me["id"] if me else None
 
@@ -151,32 +151,14 @@ class People:
         )
         out = {
             "can_edit": self.can_edit,
-            "edit_refusal": self.access.refusal("can_edit_chart"),
+            "edit_refusal": self.access.chart_refusal(),
             "today": self.today,
             # Who reads it, in the chart or not (a parked login, or a workspace admin outside the chart).
             "me_id": self.me_id,
             "people": [self.view(p) for p in people],
         }
         if self.can_edit:
-            rank = {level_id: level["rank"] for level_id, level in rm.levels.items()}
-            roles = sorted(
-                rm.roles.values(),
-                key=lambda r: (
-                    rm.departments[r["department_id"]]["name"].lower(),
-                    rank[r["level_id"]],
-                    r["name"].lower(),
-                ),
-            )
-            out["roles"] = [
-                {
-                    "id": r["id"],
-                    "name": r["name"],
-                    "department": {"id": r["department_id"], "name": rm.departments[r["department_id"]]["name"]},
-                    "level": {"id": r["level_id"], "name": rm.level_name(r["level_id"]), "rank": rank[r["level_id"]]},
-                    "reports_to_role_id": r["reports_to_role_id"] if r["reports_to_role_id"] in rm.roles else None,
-                }
-                for r in roles
-            ]
+            out["roles"] = role_options(rm)
             linked = {p["user_id"] for p in rm.people.values() if p["user_id"]}
             people_by_id = rm.people
             out["planned_moves"] = [
