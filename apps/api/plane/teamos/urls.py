@@ -10,7 +10,9 @@ from .designations import Designations, MemberDesignation
 from .intake_templates import IntakeTemplateDetail, IntakeTemplateList
 from .task_types import TaskTypeDetail, TaskTypeList
 from .tasks_project import TasksProjectEndpoint
+from .notify import NotificationPrefs, Notifications, NotificationsRead
 from .task_rules import RunRules
+from . import task_notices  # noqa: F401  (its jobs join "Run the rules now" in this process too)
 from .work_tasks import TaskList
 from .work_item_templates import TemplateDetail, TemplateList
 from .views import (
@@ -123,6 +125,10 @@ urlpatterns = [
     path("workspaces/<str:slug>/tasks/", TaskList.as_view(), name="teamos-tasks"),
     # The task rules, now (task_rules.py)
     path("workspaces/<str:slug>/rules/run/", RunRules.as_view(), name="teamos-rules-run"),
+    # The inbox (notify.py)
+    path("workspaces/<str:slug>/notifications/", Notifications.as_view(), name="teamos-notifications"),
+    path("workspaces/<str:slug>/notifications/read/", NotificationsRead.as_view(), name="teamos-notifications-read"),
+    path("workspaces/<str:slug>/notifications/prefs/", NotificationPrefs.as_view(), name="teamos-notification-prefs"),
     # People (people.py)
     path("workspaces/<str:slug>/chart/", Chart.as_view(), name="teamos-chart"),
     # Designations on the Members page (designations.py)
