@@ -1,7 +1,8 @@
 # Copyright (c) 2026-present Axxion and contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""The company's Tasks project and making tasks (tasks_project.py, work_tasks.py); the tasks fixture is in conftest.py."""
+"""The company's Tasks project and making tasks (tasks_project.py, work_tasks.py); the tasks fixture is in
+conftest.py."""
 
 import datetime
 
@@ -12,6 +13,7 @@ from plane.teamos.models import Audit, Setting, Task, TaskType
 from plane.teamos.system import USERNAME
 from plane.teamos.work_tasks import add_working_days
 
+from .conftest import make_project
 from .harbour import client_for
 
 BASE = "/api/teamos/workspaces/harbour/"
