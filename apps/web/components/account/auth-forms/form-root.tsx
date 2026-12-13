@@ -17,6 +17,7 @@ import { useInstance } from "@/hooks/store/use-instance";
 import { useAppRouter } from "@/hooks/use-app-router";
 // services
 import { AuthService } from "@/services/auth.service";
+import { reasonOr } from "@/teamos/components/auth/reasons"; // TEAMOS: the server's reason
 // local components
 import { AuthEmailForm } from "./email";
 import { AuthPasswordForm } from "./password";
@@ -77,7 +78,7 @@ export const AuthFormRoot = observer(function AuthFormRoot(props: TAuthFormRoot)
       })
       .catch((error) => {
         const errorhandler = authErrorHandler(error?.error_code?.toString(), data?.email || undefined);
-        if (errorhandler?.type) setErrorInfo(errorhandler);
+        if (errorhandler?.type) setErrorInfo({ ...errorhandler, message: reasonOr(error, errorhandler.message) }); // TEAMOS: the reason
       });
   };
 
@@ -98,7 +99,7 @@ export const AuthFormRoot = observer(function AuthFormRoot(props: TAuthFormRoot)
       .then(() => ({ code: "" }))
       .catch((error) => {
         const errorhandler = authErrorHandler(error?.error_code?.toString());
-        if (errorhandler?.type) setErrorInfo(errorhandler);
+        if (errorhandler?.type) setErrorInfo({ ...errorhandler, message: reasonOr(error, errorhandler.message) }); // TEAMOS: the reason
         throw error;
       });
   };

@@ -2,9 +2,9 @@ import { expect, test } from "../fixtures";
 
 /**
  * Sign-up by invitation only and sign-in by unique code: God mode › Authentication as a TeamOS installation
- * starts, and Plane's email step, which refuses an address nobody invited with the reason and lets an
- * invited address and a member go on. Only the claims company plays it: the settings are the installation's,
- * and Plane allows each address ten sign-in requests a minute.
+ * starts, and Plane's email step, which refuses an address nobody invited with the reason (shown in the banner of
+ * Plane's sign-in and sign-up pages) and lets an invited address and a member go on. Only the claims company plays
+ * it: the settings are the installation's, and Plane allows each address ten sign-in requests a minute.
  */
 test("Sign-up is by invitation only, and sign-in by unique code", async ({ browser, baseURL, scenario, signedIn }) => {
   test.skip(
@@ -67,12 +67,18 @@ test("Sign-up is by invitation only, and sign-in by unique code", async ({ brows
     expect(await check(invited)).toMatchObject({ status: 200, body: { existing: false } });
     expect(await check(member.email)).toMatchObject({ status: 200, body: { existing: true } });
 
-    // Plane's sign-in page stays on the email step and shows its own banner for the refusal.
-    const email = page.getByRole("textbox", { name: "Email" });
-    await email.fill(stranger);
-    await page.getByRole("button", { name: "Continue" }).click();
-    await expect(page.getByText("Sign up disabled. Please contact your administrator.")).toBeVisible();
-    await expect(email).toHaveValue(stranger);
+    // Plane's sign-in and sign-up pages stay on the email step, and their banner gives the reason, not Plane's
+    // "Sign up disabled. Please contact your administrator."
+    const reason = `${stranger} has not been invited. New accounts are created by invitation only: ask an admin of the workspace to invite this address, then sign up with it.`;
+    for (const path of ["/", "/sign-up/"]) {
+      await page.goto(path);
+      const email = page.getByRole("textbox", { name: "Email" });
+      await email.fill(stranger);
+      await page.getByRole("button", { name: "Continue" }).click();
+      await expect(page.getByText(reason)).toBeVisible();
+      await expect(page.getByText("Sign up disabled. Please contact your administrator.")).toHaveCount(0);
+      await expect(email).toHaveValue(stranger);
+    }
   } finally {
     await context.close();
   }

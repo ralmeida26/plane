@@ -2,7 +2,7 @@ import { expect, test } from "../fixtures";
 
 /**
  * Invitations in Plane's Members settings: a pending one says when it expires, and "Resend invite" in its menu
- * replaces it with a new one, valid for 7 days again, whose earlier link no longer opens. An expired invitation
+ * replaces it with a new one, valid for 7 days again, whose earlier link no longer opens: its page says why. An expired invitation
  * cannot be made here (it takes 7 days); the backend tests cover it, and the job that removes it.
  */
 test("A pending invitation says when it expires, and can be sent again", async ({ scenario, signedIn }) => {
@@ -57,6 +57,15 @@ test("A pending invitation says when it expires, and can be sent again", async (
     { slug: scenario.slug, id: before!.id }
   );
   expect(oldLink).toBe(404);
+  // The page the earlier email's link opens says why it does not, where Plane says only that it does not.
+  await admin.goto(`/workspace-invitations/?invitation_id=${before!.id}&slug=${scenario.slug}`);
+  await expect(admin.getByText("This invitation link is not active anymore.")).toBeVisible();
+  await expect(
+    admin.getByText(
+      "This invitation no longer exists: it was withdrawn, or sent again with a new link. Use the link in the " +
+        "latest email you were sent, or ask an admin of the workspace to invite you again."
+    )
+  ).toBeVisible();
 
   // Somebody who is not an admin of the workspace sees no invitations, and is told why.
   const member = scenario.people.find((p) => p.plane_role === "member");

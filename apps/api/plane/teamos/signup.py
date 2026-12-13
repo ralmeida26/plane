@@ -14,7 +14,8 @@ without an invite" off (ENABLE_SIGNUP), "Unique codes" on (ENABLE_MAGIC_LINK_LOG
 - While sign-up is by invitation only, Plane refuses an address that has no invitation only once a code
   has been mailed to it and typed, and it lets an account that is in no workspace sign in to nothing.
   refusal() stops both at the email step, with the reason, in the shape of Plane's own "sign up disabled"
-  error (so Plane's page stays on the email step and shows its banner), and no code is mailed to them.
+  error (so Plane's page stays on the email step; marked lines in its form show the reason in its banner),
+  and no code is mailed to them.
 - While codes are the only way in, Plane's email step still sends an account that has a password (the
   instance admin, who set one in God mode's setup form) to the password form, which then refuses the
   password. by_code() sends it to the code instead; Plane signs in an account with a password by code too.
