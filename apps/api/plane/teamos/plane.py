@@ -8,6 +8,7 @@ ours that uses it. Users are referred to with settings.AUTH_USER_MODEL, as Plane
 """
 
 from plane.app.permissions import ROLE
+from plane.authentication.utils.host import base_host as auth_base_host
 from plane.authentication.adapter.error import AUTHENTICATION_ERROR_CODES, AuthenticationException
 from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import (
