@@ -27,6 +27,8 @@ type State = { id: string; group: string };
  * The types are retired, and the project archived, at the end.
  */
 test("The task rules react to Plane's own changes", async ({ scenario, signedIn }) => {
+  // It opens Plane's own pages several times: with the whole suite running, that takes about a minute.
+  test.slow();
   const root = scenario.people.find((p) => p.plane_role === "admin");
   const member = scenario.people.find(
     (p) => p.plane_role === "member" && p.role && p.expect.may["Create tickets"]?.[0] === "yes"

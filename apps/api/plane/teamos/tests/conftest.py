@@ -11,7 +11,8 @@ back at its end (pytest-django's django_db), so a test leaves no data behind.
 import pytest
 
 from plane.db.models import Issue, Label, Project, ProjectMember, State, Workspace, WorkspaceMember
-from plane.teamos.models import Department, Level, Person, Role
+from plane.teamos.models import Department, Level, Person, Role, TaskType
+from plane.teamos.permissions import workspace_today
 from plane.tests.conftest import api_client, create_user, session_client, user_data, workspace  # noqa: F401
 from plane.tests.conftest_external import mock_celery, mock_redis  # noqa: F401
 
@@ -145,3 +146,41 @@ def tasks(company):
         format="json",
     ).json()
     return {"project": project, "inspection": inspection, "report": report, **company}
+
+
+TASKS = "/api/teamos/workspaces/harbour/tasks/"
+
+
+def made_task(answer):
+    assert answer.status_code == 201, answer.json()
+    return Issue.objects.get(id=answer.json()["task"]["id"])
+
+
+@pytest.fixture
+def rules(tasks):
+    """Lena gives Hugo an inspection; a Claims task waits in the queue; Harper owns a People task."""
+    lena, harper = client_for(tasks["head"]), client_for(tasks["hr"])
+    van = made_task(
+        lena.post(
+            TASKS,
+            {
+                "name": "Inspect the van",
+                "owner_user_id": str(tasks["handler"].id),
+                "type_id": tasks["inspection"]["id"],
+            },
+            format="json",
+        )
+    )
+    queued = made_task(
+        lena.post(TASKS, {"name": "Call the garage", "department_id": str(tasks["claims"].id)}, format="json")
+    )
+    own = made_task(harper.post(TASKS, {"name": "Welcome pack", "owner_user_id": str(tasks["hr"].id)}, format="json"))
+    return {
+        **tasks,
+        "van": van,
+        "queued": queued,
+        "own": own,
+        "today": workspace_today(tasks["ws"]),
+        "inspection_type": TaskType.objects.get(id=tasks["inspection"]["id"]),
+        "report_type": TaskType.objects.get(id=tasks["report"]["id"]),
+    }

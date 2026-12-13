@@ -5,6 +5,7 @@
 
 import { useParams } from "next/navigation";
 import { PageHead } from "@/components/core/page-title";
+import { LatestNotifications } from "@/teamos/components/latest-notifications";
 import { MyAccess } from "@/teamos/components/my-access";
 
 /** /:workspaceSlug/teamos: the TeamOS home of a workspace. Each feature adds its page beside it. */
@@ -22,6 +23,10 @@ export default function TeamosHomePage() {
             dashboard and the admin settings.
           </p>
         </div>
+        <section aria-label="Your notifications" className="flex max-w-2xl flex-col gap-2">
+          <h2 className="text-body-md-medium text-primary">Your notifications</h2>
+          {slug && <LatestNotifications workspaceSlug={slug} />}
+        </section>
         <section className="flex max-w-2xl flex-col gap-2">
           <h2 className="text-body-md-medium text-primary">Your access in this workspace</h2>
           {slug && <MyAccess workspaceSlug={slug} />}

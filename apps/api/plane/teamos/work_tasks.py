@@ -27,7 +27,7 @@ from django.db import transaction
 from rest_framework import status
 from rest_framework.response import Response
 
-from . import field_values, tasks_project, workspace_settings
+from . import field_values, notify, tasks_project, workspace_settings
 from .create_rules import MAY_NOT_CREATE, and_list
 from .errors import TeamosError
 from .models import FieldValue, Task, TaskTypeField
@@ -338,7 +338,26 @@ def create_task(access, body, origin=None):
             origin=TaskOrigin.PERSON,
         )
         store_values(issue, rows)
+    if not owner_id:
+        tell_queue(access, project, issue, department)
     return {"task": task_dict(access, Issue.objects.get(id=issue.id), task), "routed": routed}
+
+
+def tell_queue(access, project, issue, department_id):
+    """Tell the lead of a department that a task with no owner waits in its queue, unless they made it."""
+    lead = access.rolemap.department_lead(department_id)
+    if not lead or not lead.get("user_id") or lead["user_id"] == access.user.id:
+        return False
+    return notify.tell(
+        access.workspace,
+        lead["user_id"],
+        "queue",
+        f"{project.identifier}-{issue.sequence_id} is waiting in the {department_name(access, department_id)} queue: "
+        f"{issue.name}",
+        f"Made by {field_values.person_name(access.user)}, no owner yet.",
+        issue,
+        dedupe=f"queue:{issue.id}",
+    )
 
 
 # ---- a person fills in an intake --------------------------------------------------------------------
