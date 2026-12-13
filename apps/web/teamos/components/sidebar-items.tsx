@@ -7,9 +7,11 @@ import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
+import useSWR from "swr";
 import { ListItem, ListItemLabel } from "@makeplane/propel/components/list";
 import { ListItemLink } from "@makeplane/propel/elements/list";
 import {
+  AutoReminderOutline,
   BuildingOutline,
   CheckSquareOutline,
   HierarchyOutline,
@@ -21,6 +23,7 @@ import { EUserWorkspaceRoles } from "@plane/types";
 import { joinUrlPath } from "@plane/utils";
 import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useUserPermissions } from "@/hooks/store/user";
+import { notificationsService, unreadKey } from "@/teamos/services/notifications.service";
 
 type TeamosSidebarItem = {
   key: string;
@@ -52,6 +55,14 @@ export const TEAMOS_SIDEBAR_ITEMS: TeamosSidebarItem[] = [
     href: "/teamos/tasks/",
     access: EVERYONE,
     icon: <CheckSquareOutline className="size-4 flex-shrink-0" />,
+    exact: false,
+  },
+  {
+    key: "teamos-notifications",
+    label: "Notifications",
+    href: "/teamos/notifications/",
+    access: EVERYONE,
+    icon: <AutoReminderOutline className="size-4 flex-shrink-0" />,
     exact: false,
   },
   {
@@ -99,6 +110,12 @@ export const TeamosSidebarItems = observer(function TeamosSidebarItems() {
   const { allowPermissions } = useUserPermissions();
   const { toggleSidebar, isExtendedSidebarOpened, toggleExtendedSidebar } = useAppTheme();
   const slug = workspaceSlug?.toString() || "";
+  // The unread count beside "Notifications", read again each minute and whenever the window comes back.
+  const { data: unread } = useSWR(
+    slug ? unreadKey(slug) : null,
+    () => notificationsService.inbox(slug, { unread: true, limit: 1 }).then((answer) => answer.unread),
+    { refreshInterval: 60_000, shouldRetryOnError: false }
+  );
 
   const handleLinkClick = () => {
     if (window.innerWidth < 768) toggleSidebar();
@@ -120,6 +137,14 @@ export const TeamosSidebarItems = observer(function TeamosSidebarItems() {
               >
                 {item.icon}
                 <ListItemLabel>{item.label}</ListItemLabel>
+                {item.key === "teamos-notifications" && !!unread && (
+                  <span
+                    aria-label={`${unread} unread`}
+                    className="ml-auto rounded-full bg-accent-primary px-1.5 text-body-xs-medium text-on-color"
+                  >
+                    {unread > 99 ? "99+" : unread}
+                  </span>
+                )}
               </ListItemLink>
             </ListItem>
           );

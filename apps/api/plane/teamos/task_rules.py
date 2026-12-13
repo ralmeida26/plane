@@ -28,8 +28,9 @@ Jobs (jobs.py), every five minutes, and at once on "Run the rules now" (RULE_JOB
   make scheduled tasks             each schedule's task for today
 
 Everything the rules write goes through Plane's own code (plane.py) as the system user, so Plane's history
-shows it as TeamOS's, and the hooks leave it alone. The inbox messages (assigned, done, due, overdue,
-escalated, a new manager) come with notifications.
+shows it as TeamOS's, and the hooks leave it alone. So the rules tell people themselves (notify.py) what they
+did: the owner of a task they made, an assignee they dropped, the person a task is escalated to. The rest of the
+inbox (people's changes, deadlines, a new manager) is task_notices.py's.
 """
 
 import calendar
@@ -41,8 +42,9 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
-from . import audit, jobs, tasks_project, workspace_settings
+from . import audit, jobs, notify, tasks_project, workspace_settings
 from .errors import TeamosError
+from .field_values import person_name
 from .hooks import on_activity
 from .models import EscalationStep, FieldValue, Task, TaskSchedule, TaskTypeTransition
 from .models.flow import EscalateTo, Frequency
@@ -76,6 +78,20 @@ RUNNING = (
     'The task rules are running already (the five-minute pass, or someone else\'s "Run the rules now"). '
     "Try again in a minute."
 )
+
+
+# Job name: how "Run the rules now" counts what it did (one, more than one).
+RULE_JOBS = {}
+
+
+def rule_job(name, one, many):
+    """Register a job of the task rules (jobs.job), which "Run the rules now" runs too and counts in these words."""
+
+    def register(fn):
+        RULE_JOBS[name] = (one, many)
+        return jobs.job(name)(fn)
+
+    return register
 
 
 def plural(n, word, words=None):
@@ -160,6 +176,38 @@ class Rules:
     def key(self, issue):
         return f"{self.project.identifier}-{issue.sequence_id}"
 
+    def name_of(self, user_id):
+        """A login's name: the person's in the chart, else Plane's."""
+        person = self.rolemap.person_of_user(user_id) if user_id else None
+        if person:
+            return person["full_name"]
+        user = User.objects.filter(id=user_id).first() if user_id else None
+        return person_name(user) if user else "someone"
+
+    def owner_of(self, issue):
+        """The latest assignee, the task's owner."""
+        return (
+            IssueAssignee.objects.filter(issue=issue)
+            .order_by("-created_at")
+            .values_list("assignee_id", flat=True)
+            .first()
+        )
+
+    def tell(self, user_id, kind, title, body=None, issue=None, link=None, dedupe=None):
+        return notify.tell(self.workspace, user_id, kind, title, body, issue, link, dedupe)
+
+    def tell_made(self, issue, body):
+        """Tell the owner of a task the rules made."""
+        owner = self.owner_of(issue)
+        return self.tell(
+            owner,
+            "assigned",
+            f"{self.key(issue)}: {issue.name} is assigned to you",
+            body,
+            issue,
+            dedupe=f"assigned:{issue.id}:{owner}",
+        )
+
     def comment(self, issue, text):
         add_comment(self.system, issue, f"<p>{html.escape(text, quote=False)}</p>")
 
@@ -201,6 +249,7 @@ class Rules:
                 previous_issue=issue,
                 transition=t,
             )
+            self.tell_made(new, f"It follows {self.key(issue)}: {issue.name}.")
             made.append(self.key(new))
         return made
 
@@ -312,10 +361,21 @@ def owner_changed(workspace, rows):
         IssueAssignee.objects.filter(issue=issue).order_by("created_at").values_list("assignee_id", flat=True)
     )
     if len(owners) > 1:
-        owners = owners[-1:]
+        dropped, owners = owners[:-1], owners[-1:]
         update_work_item(rules.system, issue, {"assignee_ids": [str(owners[0])]})
         add_comment(rules.system, issue, ONE_OWNER)
         done["kept"] = str(owners[0])
+        actor, kept = rows[-1].actor_id, rules.name_of(owners[0])
+        for user_id in dropped:
+            if user_id != actor:
+                rules.tell(
+                    user_id,
+                    "reassigned",
+                    f"{rules.key(issue)}: {issue.name} is no longer yours",
+                    f"A task has one owner: it stays with {kept}, assigned after you.",
+                    issue,
+                    dedupe=f"one-owner:{rows[-1].id}:{user_id}",
+                )
     task = Task.objects.filter(issue=issue).first()
     if not owners or task is None or task.moved_at is not None:
         return done
@@ -339,7 +399,9 @@ def open_tasks(rules):
     )
 
 
-@jobs.job("adopt work items made in Plane")
+@rule_job(
+    "adopt work items made in Plane", "work item made in Plane became a task", "work items made in Plane became tasks"
+)
 def adopt_missed(workspace, today):
     """Work items of the Tasks project with no task row (the adopt reaction missed them), 50 a run."""
     rules = Rules.of(workspace, today)
@@ -351,7 +413,11 @@ def adopt_missed(workspace, today):
     return sum(adopt_issue(rules, issue) for issue in issues.order_by("created_at")[:50])
 
 
-@jobs.job("return leavers' tasks")
+@rule_job(
+    "return leavers' tasks",
+    "task of someone who left went back to the queue",
+    "tasks of people who left went back to the queue",
+)
 def return_leavers_tasks(workspace, today):
     """Open tasks of someone whose end date has come go back to their department's queue (from To do back to
     Backlog), with a comment, and lose the moved marker. Returns how many."""
@@ -400,7 +466,11 @@ def return_leavers_tasks(workspace, today):
     return n
 
 
-@jobs.job("mark movers' tasks")
+@rule_job(
+    "mark movers' tasks",
+    "task of someone who moved waits to be released",
+    "tasks of people who moved wait to be released",
+)
 def mark_movers_tasks(workspace, today):
     """An open task whose owner now sits in another department (a planned move that took effect, a role
     change) waits for its old department's lead to release it (task_board.release). Returns how many."""
@@ -428,7 +498,7 @@ def mark_movers_tasks(workspace, today):
     return n
 
 
-@jobs.job("add Tasks project members")
+@rule_job("add Tasks project members", "person joined the Tasks project", "people joined the Tasks project")
 def add_project_members(workspace, today):
     """People in the chart today, with a login, who are members of the workspace and not of the Tasks project
     join it (Plane assigns a work item only to its project's members). A guest of the workspace is left out."""
@@ -478,7 +548,7 @@ def escalation_target(rules, task, owner, steps, index):
     return (rolemap.manager_of(before) if before else None), "the role above"
 
 
-@jobs.job("escalate overdue tasks")
+@rule_job("escalate overdue tasks", "escalation step taken", "escalation steps taken")
 def escalate(workspace, today):
     """An open task past its deadline takes its next escalation step once it is that many working days overdue:
     one step per task and run, a comment and an audit row (and, with the step's set_priority, a new priority).
@@ -504,12 +574,7 @@ def escalate(workspace, today):
         days = working_days_between(issue.target_date, today)
         if days < step.after_working_days:
             continue
-        owner_id = (
-            IssueAssignee.objects.filter(issue=issue)
-            .order_by("-created_at")
-            .values_list("assignee_id", flat=True)
-            .first()
-        )
+        owner_id = rules.owner_of(issue)
         owner = rules.rolemap.person_of_user(owner_id) if owner_id else None
         target, words = escalation_target(rules, task, owner, steps, index)
         if target is None:
@@ -538,11 +603,20 @@ def escalate(workspace, today):
             before={"escalation_level": before},
             after={"escalation_level": step.position, "to": target["full_name"]},
         )
+        rules.tell(
+            target["user_id"],
+            "escalated",
+            f"{rules.key(issue)}: {issue.name} is escalated to you",
+            f"{plural(days, 'working day')} past the deadline of {issue.target_date.isoformat()}. "
+            f"Owner: {rules.name_of(owner_id) if owner_id else 'nobody (the department queue)'}.",
+            issue,
+            dedupe=f"escalated:{issue.id}:{step.position}:{issue.target_date.isoformat()}",
+        )
         n += 1
     return n
 
 
-@jobs.job("archive closed tasks")
+@rule_job("archive closed tasks", "closed task archived", "closed tasks archived")
 def archive_closed_tasks(workspace, today):
     """Completed and cancelled work items of the Tasks project, closed and not changed for archive_days, are
     archived as Plane's own Archive does it (plane.archive_work_item), as the system user. A record waits until
@@ -590,7 +664,7 @@ def archive_closed_tasks(workspace, today):
     return n
 
 
-@jobs.job("make scheduled tasks")
+@rule_job("make scheduled tasks", "scheduled task made", "scheduled tasks made")
 def make_scheduled_tasks(workspace, today):
     """Each schedule's task for today, once (a date the jobs did not run on is not made later). Named by the
     schedule's title with {date} as today, else "<type>: <date>". Returns how many were made."""
@@ -610,7 +684,7 @@ def make_scheduled_tasks(workspace, today):
             continue
         date = today.isoformat()
         name = schedule.title.replace("{date}", date) if schedule.title else f"{schedule.task_type.name}: {date}"
-        spawn(
+        made = spawn(
             rules.access,
             rules.project,
             rules.states,
@@ -623,29 +697,12 @@ def make_scheduled_tasks(workspace, today):
             schedule=schedule,
             scheduled_for=today,
         )
+        rules.tell_made(made, f"Made by its schedule for {date}.")
         n += 1
     return n
 
 
 # ---- "Run the rules now" -------------------------------------------------------------------------
-RULE_JOBS = {
-    "adopt work items made in Plane": (
-        "work item made in Plane became a task",
-        "work items made in Plane became tasks",
-    ),
-    "return leavers' tasks": (
-        "task of someone who left went back to the queue",
-        "tasks of people who left went back to the queue",
-    ),
-    "mark movers' tasks": (
-        "task of someone who moved waits to be released",
-        "tasks of people who moved wait to be released",
-    ),
-    "add Tasks project members": ("person joined the Tasks project", "people joined the Tasks project"),
-    "escalate overdue tasks": ("escalation step taken", "escalation steps taken"),
-    "archive closed tasks": ("closed task archived", "closed tasks archived"),
-    "make scheduled tasks": ("scheduled task made", "scheduled tasks made"),
-}
 
 
 def run_now(access):

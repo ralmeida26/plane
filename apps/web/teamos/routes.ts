@@ -35,6 +35,7 @@ export const teamosRoutes: RouteConfigEntry[] = [
           route(":workspaceSlug/teamos/people/:personId", `${OURS}/people/profile.tsx`),
           route(":workspaceSlug/teamos/structure", `${OURS}/structure/page.tsx`),
           route(":workspaceSlug/teamos/tasks", `${OURS}/tasks/page.tsx`),
+          route(":workspaceSlug/teamos/notifications", `${OURS}/notifications/page.tsx`),
         ]),
       ]),
       // In Plane's project settings, beside its own pages: the project's work item templates.

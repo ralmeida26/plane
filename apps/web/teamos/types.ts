@@ -500,6 +500,34 @@ export type TTeamosTasksMeta = {
   };
 };
 
+/** One notification of the TeamOS inbox (notify.as_dict). link: the work item's page, or a page of ours. */
+export type TTeamosNotification = {
+  id: string;
+  kind: string;
+  kind_label: string;
+  title: string;
+  body: string | null;
+  task_key: string | null;
+  link: string | null;
+  channel: TTeamosChannel;
+  created_at: string;
+  read_at: string | null;
+};
+
+/** GET notifications/: the newest first, and how many are unread. */
+export type TTeamosInbox = { unread: number; notifications: TTeamosNotification[] };
+
+export type TTeamosChannel = "in_app" | "email" | "both";
+
+/** GET and PATCH notifications/prefs/: the channel, the kinds switched off, and the form's words. */
+export type TTeamosNotificationPrefs = {
+  channel: TTeamosChannel;
+  muted: string[];
+  channels: { key: TTeamosChannel; label: string }[];
+  email_note: string;
+  kinds: { key: string; label: string; help: string; on: boolean }[];
+};
+
 /** What "Run the rules now" did (task_rules.run_now): each job's count or "failed: …", in words. */
 export type TTeamosRulesRun = {
   ran: Record<string, number | string>;

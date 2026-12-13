@@ -19,10 +19,8 @@ from plane.teamos.models import (
     Setting,
     Task,
     TaskSchedule,
-    TaskType,
     TaskTypeTransition,
 )
-from plane.teamos.permissions import workspace_today
 from plane.teamos.task_rules import falls_on, working_days_between
 
 from .harbour import LONG_AGO, client_for
@@ -59,36 +57,6 @@ def owners(issue):
 
 def comments(issue):
     return [c.comment_html for c in IssueComment.objects.filter(issue=issue).order_by("created_at")]
-
-
-@pytest.fixture
-def rules(tasks):
-    """Lena gives Hugo an inspection; a Claims task waits in the queue; Harper owns a People task."""
-    lena, harper = client_for(tasks["head"]), client_for(tasks["hr"])
-    van = made(
-        lena.post(
-            TASKS,
-            {
-                "name": "Inspect the van",
-                "owner_user_id": str(tasks["handler"].id),
-                "type_id": tasks["inspection"]["id"],
-            },
-            format="json",
-        )
-    )
-    queued = made(
-        lena.post(TASKS, {"name": "Call the garage", "department_id": str(tasks["claims"].id)}, format="json")
-    )
-    own = made(harper.post(TASKS, {"name": "Welcome pack", "owner_user_id": str(tasks["hr"].id)}, format="json"))
-    return {
-        **tasks,
-        "van": van,
-        "queued": queued,
-        "own": own,
-        "today": workspace_today(tasks["ws"]),
-        "inspection_type": TaskType.objects.get(id=tasks["inspection"]["id"]),
-        "report_type": TaskType.objects.get(id=tasks["report"]["id"]),
-    }
 
 
 class TestDays:
@@ -472,7 +440,8 @@ class TestRunNow:
         body = answer.json()
         assert body["ran"]["escalate overdue tasks"] == 1 and body["failed"] == []
         assert set(body["ran"]) == set(task_rules.RULE_JOBS)
-        assert body["summary"] == "1 escalation step taken."
+        # The overdue notices: Hugo, its owner, and Lena, the lead of Claims (task_notices.py).
+        assert body["summary"] == "1 escalation step taken; 2 due and overdue notices sent."
         again = client_for(rules["admin"]).post(RUN).json()
         assert again["summary"] == "Nothing to do: every task was already as the rules want it."
 

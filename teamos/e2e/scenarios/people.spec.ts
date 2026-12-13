@@ -261,5 +261,7 @@ test("People, someone invited added before they join", async ({ scenario, signed
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Ivy Invited");
   await expect(fact(page, "Plane account")).toHaveText(`Linked when ${email} joins the workspace`);
   await page.getByRole("link", { name: "People", exact: true }).first().click();
-  await expect(invitations).toContainText("Nobody is waiting to join.");
+  // Only this address: invitations.spec.ts may have someone else waiting in the same workspace at the same time.
+  await expect(invitations).toBeVisible();
+  await expect(invitations).not.toContainText(email);
 });
