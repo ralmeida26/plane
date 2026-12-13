@@ -24,6 +24,7 @@ import { useAppRouter } from "@/hooks/use-app-router";
 // wrappers
 import { AuthenticationWrapper } from "@/lib/wrappers/authentication-wrapper";
 import { WorkspaceService } from "@/services/workspace.service";
+import { invitationReason, showInvitationRefusal } from "@/teamos/components/auth/reasons"; // TEAMOS: the reason
 // services
 
 // service initialization
@@ -61,7 +62,7 @@ function WorkspaceInvitationPage() {
           router.push("/");
         }
       })
-      .catch((err: unknown) => console.error(err));
+      .catch((err: unknown) => showInvitationRefusal(err, "Not joined")); // TEAMOS: the reason, not the console
   };
 
   const handleReject = () => {
@@ -74,7 +75,7 @@ function WorkspaceInvitationPage() {
       .then(() => {
         router.push("/");
       })
-      .catch((err: unknown) => console.error(err));
+      .catch((err: unknown) => showInvitationRefusal(err, "Not ignored")); // TEAMOS: the reason, not the console
   };
 
   return (
@@ -123,7 +124,12 @@ function WorkspaceInvitationPage() {
               align="center"
               assetKey="invalid-link"
               title="This invitation link is not active anymore."
-              description="Your workspace is where you'll create projects, collaborate on your work items, and organize different streams of work in your Plane account."
+              // TEAMOS: begin (the reason the link does not open, where Plane says only that it does not)
+              description={invitationReason(
+                error,
+                "Your workspace is where you'll create projects, collaborate on your work items, and organize different streams of work in your Plane account."
+              )}
+              // TEAMOS: end
               customButton={
                 <div className="flex flex-col items-center gap-4">
                   <Button

@@ -27,6 +27,7 @@ import { USER_WORKSPACES_LIST } from "@plane/constants";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useUser, useUserProfile } from "@/hooks/store/user";
 import { useAppRouter } from "@/hooks/use-app-router";
+import { reasonOr } from "@/teamos/components/auth/reasons"; // TEAMOS: the server's reason
 // services
 import { AuthenticationWrapper } from "@/lib/wrappers/authentication-wrapper";
 // plane web services
@@ -100,7 +101,7 @@ function UserInvitationsPage() {
         setToast({
           type: "error",
           title: t("error"),
-          message: t("something_went_wrong_please_try_again"),
+          message: reasonOr(_err, t("something_went_wrong_please_try_again")), // TEAMOS: the reason
         });
         setIsJoiningWorkspaces(false);
       });
