@@ -1,6 +1,6 @@
 # 0010. Dashboards are data, and their widgets read Plane's tables live
 
-- Status: Accepted
+- Status: Accepted; amended by [0011](0011-kpis-are-dashboards-of-measures.md)
 - Date: 2026-12-13
 
 ## Context
@@ -23,7 +23,7 @@ A dashboard counts one project, picked when it is made and changed when it is ed
 
 - Nothing to keep in step: a widget is as current as Plane, and no copy can leak what someone may not see.
 - Each widget costs a query when it is shown. The queries use Plane's own indexes; a company with very many work items may need indexes of ours later, on our tables only ([0004](0004-own-tables-in-plane-database.md)).
-- A new kind of widget is a function in `widgets.py` and a component in the web app, not a new page; the old Dashboard page becomes a template a company copies.
-- Templates are code (`dashboard_templates.py`), not rows: a dashboard made from one, or copied from another, is an ordinary dashboard with its own widgets, so a company changes its copy without changing the template or anyone else's dashboard, and a template that changes in a later release changes no dashboard already made from it.
+- A new kind of widget is a function in `widgets.py` and a component in the web app, not a new page; a fixed Dashboard becomes a template a company copies, and a KPI a dashboard of general measures ([0011](0011-kpis-are-dashboards-of-measures.md)).
+- Templates are code (`dashboard_templates.py`), not rows: a dashboard made from one, or copied from another, is an ordinary dashboard with its own widgets, so a company changes its copy without changing the template or anyone else's dashboard, and a template that changes in a later release changes no dashboard already made from it. A module may add its own.
 - A widget on a project the viewer is not in counts nothing there, and says so without naming it.
 - A dashboard cannot mix widgets on different projects: two dashboards do what one mixed dashboard would. A copy starts on the project of the dashboard it copies, when the person is in it, and a project deleted for good in Plane leaves its dashboards on all the viewer's projects, which the page says.

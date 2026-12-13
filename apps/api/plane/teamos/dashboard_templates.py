@@ -5,7 +5,11 @@
 dashboard, "Start from") and then changes as they like. A template is code, not a row: the dashboard made from it
 is an ordinary dashboard with its own widgets, so changing it changes no template and no one else's dashboard.
 
-The "Work overview" template has tiles, charts and a table as widgets that count the work items of the projects of whoever looks.
+The "Work overview" template has tiles, charts and a table as widgets that count the work items of the projects
+of whoever looks. A Survey KPI is not a template: it is a dashboard a company makes of ordinary widgets with
+measures (widgets.py), on the project it is about, and shares with its people, who copy it if they want their
+own. A template is for figures every company wants; register() and available are there for one a module offers
+only where it is on.
 """
 
 from dataclasses import dataclass, field

@@ -10,7 +10,7 @@ import { LineChart } from "@plane/blocks/charts/line-chart";
 import { CHART_COLOR_PALETTES, STATE_GROUPS } from "@plane/constants";
 import { renderFormattedDate } from "@plane/utils";
 import { PRIORITY_LABELS, plural } from "@/teamos/components/format";
-import type { TTeamosGroupCounts, TTeamosWidgetData } from "@/teamos/types";
+import type { TTeamosGroupCounts, TTeamosMeasure, TTeamosWidgetData } from "@/teamos/types";
 
 /** How each kind of widget draws its figures (widgets.py computes them, for the person looking). A chart can be
  * turned into the table of its figures, which is also what a screen reader is offered. */
@@ -41,6 +41,20 @@ function valueAxis(values: number[]) {
 }
 
 const small = "text-body-xs-regular text-tertiary";
+
+/** "45m", "1h 05m": a time in whole minutes. */
+export const duration = (minutes: number) =>
+  minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+const TIMES = new Set(["average_time", "total_time"]);
+/** A figure in words: a time as a duration, a count as a number, nothing as a dash. */
+const figure = (value: number | null | undefined, id: string) =>
+  value == null ? "—" : TIMES.has(id) ? duration(value) : fmt(value);
+export const MEASURE_WORDS: Record<TTeamosMeasure, string> = {
+  items: "Work items",
+  completed: "Completed",
+  average_time: "Average time in progress",
+  total_time: "Total time in progress",
+};
 const th = "border-b border-subtle px-2 py-1 text-left text-body-xs-medium text-secondary";
 const td = "border-b border-subtle px-2 py-1 text-body-xs-regular text-primary";
 
@@ -101,11 +115,36 @@ function FiguresTable({ label, head, rows }: { label: string; head: string[]; ro
   );
 }
 
+/** The change from the period before: a shorter average time is better, more completed is better. */
+function Change({ data }: { data: TData<"count"> }) {
+  const { value, before, measure } = data;
+  if (value == null || before == null)
+    return (
+      <p className={small}>{value == null ? "Nothing to average in this period." : "None in the period before."}</p>
+    );
+  const change = value - before;
+  if (change === 0) return <p className={small}>Same as the period before.</p>;
+  const up = change > 0;
+  const words =
+    measure === "average_time"
+      ? `${duration(Math.abs(change))} ${up ? "slower" : "faster"}`
+      : measure === "total_time"
+        ? `${duration(Math.abs(change))} ${up ? "more" : "less"}`
+        : `${fmt(Math.abs(change))} ${up ? "more" : "fewer"}`;
+  const good = measure === "average_time" ? !up : measure === "total_time" ? null : up;
+  const tone = good == null ? "text-tertiary" : good ? "text-success-primary" : "text-danger-primary";
+  return <p className={`text-body-xs-regular ${tone}`}>{`${up ? "▲" : "▼"} ${words} than the period before`}</p>;
+}
+
 export function CountView({ title, data }: { title: string; data: TData<"count"> }) {
+  const shown = figure(data.value, data.measure);
   return (
-    <p className="text-h3-semibold text-primary" aria-label={`${title}: ${data.value}`}>
-      {fmt(data.value)}
-    </p>
+    <div className="flex flex-col gap-0.5">
+      <p className="text-h3-semibold text-primary tabular-nums" aria-label={`${title}: ${shown}`}>
+        {shown}
+      </p>
+      {data.compared && <Change data={data} />}
+    </div>
   );
 }
 
@@ -201,16 +240,18 @@ function pointWords(iso: string, unit: TData<"line">["unit"], last: boolean) {
 
 export function LineView({ title, data }: { title: string; data: TData<"line"> }) {
   const [table, setTable] = useState(false);
+  // A time is drawn in hours (to a tenth), and read in the figures as a duration.
+  const drawn = (v: number) => (data.minutes ? Math.round(v / 6) / 10 : v);
   const rows = data.points.map((point, k) =>
     Object.assign(
       { key: point, name: pointLabel(point, data.unit) },
-      Object.fromEntries(data.series.map((s) => [s.id, s.values[k]]))
+      Object.fromEntries(data.series.map((s) => [s.id, drawn(s.values[k])]))
     )
   );
-  const axis = valueAxis(data.series.flatMap((s) => s.values));
+  const axis = valueAxis(data.series.flatMap((s) => s.values.map(drawn)));
   const lines = data.series.map((s, k) => ({
     key: s.id,
-    label: s.label,
+    label: data.minutes ? `${s.label} (hours)` : s.label,
     stroke: PALETTE[k % PALETTE.length],
     fill: PALETTE[k % PALETTE.length],
     dashedLine: false,
@@ -226,7 +267,7 @@ export function LineView({ title, data }: { title: string; data: TData<"line"> }
           head={[UNIT_WORDS[data.unit], ...data.series.map((s) => s.label)]}
           rows={data.points.map((point, k) => [
             pointWords(point, data.unit, k === data.points.length - 1),
-            ...data.series.map((s) => s.values[k]),
+            ...data.series.map((s) => (data.minutes ? duration(s.values[k]) : s.values[k])),
           ])}
         />
       ) : (
@@ -238,7 +279,7 @@ export function LineView({ title, data }: { title: string; data: TData<"line"> }
               lines={lines}
               margin={MARGIN}
               xAxis={{ key: "name" }}
-              yAxis={{ key: data.series[0].id, allowDecimals: false, domain: axis.domain }}
+              yAxis={{ key: data.series[0].id, allowDecimals: data.minutes, domain: axis.domain }}
               tickCount={{ y: axis.ticks }}
               legend={LEGEND}
             />
@@ -301,7 +342,7 @@ export function TableView({
                     key={c.id}
                     className={`${td} text-right tabular-nums ${c.id === "overdue" && row.overdue ? "text-danger-primary" : ""}`}
                   >
-                    {fmt(row[c.id])}
+                    {figure(row[c.id] ?? (TIMES.has(c.id) ? null : 0), c.id)}
                   </td>
                 ))}
               </tr>
@@ -324,7 +365,7 @@ export function TableView({
                 </th>
                 {data.columns.map((c) => (
                   <td key={c.id} className={`${td} text-right text-body-xs-medium tabular-nums`}>
-                    {fmt(data.totals?.[c.id] ?? 0)}
+                    {figure(data.totals?.[c.id] ?? (TIMES.has(c.id) ? null : 0), c.id)}
                   </td>
                 ))}
               </tr>
@@ -333,10 +374,7 @@ export function TableView({
         </table>
       </div>
       <Notes
-        lines={[
-          data.more > 0 && `${plural(data.more, "row")} more, with fewer work items, are not shown.`,
-          ...data.notes,
-        ]}
+        lines={[data.more > 0 && `${plural(data.more, "row")} more, with less to show, are not shown.`, ...data.notes]}
       />
     </div>
   );
@@ -399,20 +437,24 @@ export function LeaderboardView({ title, data }: { title: string; data: TData<"l
           {data.people.map((person, k) => (
             <li
               key={person.id}
-              aria-label={`${person.name}: ${person.value}`}
+              aria-label={`${person.name}: ${figure(person.value, data.measure)}`}
               className="flex items-center gap-2 border-b border-subtle py-1.5 text-body-sm-regular"
             >
               <span className="w-5 shrink-0 text-tertiary">{k + 1}</span>
               <span className="flex-1 truncate text-primary">{person.name}</span>
-              <span className="text-primary tabular-nums">{fmt(person.value)}</span>
+              <span className="text-primary tabular-nums">{figure(person.value, data.measure)}</span>
             </li>
           ))}
         </ol>
       ) : (
-        <p className={small}>Its projects have no members to rank.</p>
+        <p className={small}>
+          {data.measure === "average_time"
+            ? "None of its members has a work item completed in the period."
+            : "Its projects have no members to rank."}
+        </p>
       )}
       <p className={small}>
-        {`Work items assigned, ${data.order === "most" ? "the most" : "the fewest"} first, among ${plural(data.population, "member")} of its projects.`}
+        {`${data.measure === "items" ? "Work items assigned" : `${MEASURE_WORDS[data.measure]}, of their work items`}, ${data.order === "most" ? "the most" : "the fewest"} first, among ${plural(data.population, "member")} of its projects.`}
       </p>
     </div>
   );
