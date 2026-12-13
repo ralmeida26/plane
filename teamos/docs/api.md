@@ -72,6 +72,7 @@ Plane's refusals say why in `detail`; ours in `error`, with `error_code`. Nothin
 ## Not here
 
 - **Senders that post their own JSON** (a monitoring tool's alert, a form service's submission), which cannot be shaped as Plane's API takes it: an inbound webhook of the project, with its own address and secret, maps the sender's JSON to a work item and the company's fields ([backend.md](backend.md#inbound-webhooks)).
+- **Sources that update a work item later, or that TeamOS should read itself**: a time clock's clock-in and clock-out, a Notion database, an API polled on a schedule. Hooks with a mode and a shared match key, the Notion adapter and pulls do these ([backend.md](backend.md#sources-modes-match-keys-adapters-and-pulls)).
 - **Changing a work item's fields after it is made**, through the API: our fields endpoint takes a signed-in session only, so a sender sets them when it creates.
 - **Plane's own `PUT`** for creating or updating by external id is not served: Plane's routes take `GET` and `POST` on the list address, and `GET`, `PATCH` and `DELETE` on a work item's.
 - Plane's Intake, and its bulk and duplicate operations, are not checked by TeamOS ([backend.md](backend.md#create-rules)).

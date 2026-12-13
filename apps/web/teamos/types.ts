@@ -362,7 +362,7 @@ export type TTeamosTemplateField = {
   field_id: string;
   key: string;
   label: string;
-  type: "text" | "number" | "date" | "choice";
+  type: "text" | "number" | "date" | "datetime" | "choice";
   required: boolean;
   options: { id: string; label: string }[];
 };
@@ -424,9 +424,33 @@ export type TTeamosHookTarget =
   | "start_date"
   | "target_date"
   | "assignees"
+  | "state"
   | "external_id";
 
-export type TTeamosDeliveryResult = "created" | "updated" | "refused";
+export type TTeamosDeliveryResult = "created" | "updated" | "refused" | "ignored";
+
+/** What a hook's record may do: make or update, only make, only update (a clock-out). */
+export type TTeamosHookMode = "upsert" | "create" | "update";
+
+/** How a hook reads its source: JSON as sent, or Notion's pages (apps/api/plane/teamos/intake_sources.py). */
+export type TTeamosHookAdapter = "json" | "notion";
+
+/** A sender that signs its body instead of sending the bearer secret. */
+export type TTeamosHookSignature = { header: string; prefix: string; encoding: "hex" | "base64" };
+
+/** What a hook pulls on a schedule: a Notion database, or any JSON API. */
+export type TTeamosHookPull =
+  | { database_id: string; every_minutes: number; enabled: boolean }
+  | {
+      url: string;
+      method: "GET" | "POST";
+      body: Record<string, unknown> | null;
+      records_path: string | null;
+      cursor_path: string | null;
+      cursor_param: string | null;
+      every_minutes: number;
+      enabled: boolean;
+    };
 
 /** An inbound webhook of a project (apps/api/plane/teamos/intake_hooks.py). Its secret is never in it. */
 export type TTeamosHook = {
@@ -437,6 +461,22 @@ export type TTeamosHook = {
   template_removed: boolean;
   mapping: TTeamosHookMapping;
   paused: boolean;
+  mode: TTeamosHookMode;
+  /** Hooks of the project with the same match key find each other's work items by external id. */
+  match_key: string | null;
+  adapter: TTeamosHookAdapter;
+  records_path: string | null;
+  /** Empty: the bearer secret. */
+  signature: TTeamosHookSignature | Record<string, never>;
+  has_signing_key: boolean;
+  has_credentials: boolean;
+  /** Notion's token for a new subscription, to paste into Notion; cleared with pending_verification: null. */
+  pending_verification_token: string | null;
+  /** Empty: the hook does not pull. */
+  pull: TTeamosHookPull | Record<string, never>;
+  pulled_at: string | null;
+  pull_error: string | null;
+  pull_since: string | null;
   /** Where another system sends its deliveries. */
   url: string;
   /** The secret's last four characters. */
@@ -461,7 +501,15 @@ export type TTeamosHooks = {
     fields: { key: string; label: string; type: string; required: boolean }[];
   }[];
   targets: { key: TTeamosHookTarget; label: string }[];
-  limits: { rate: string; max_delivery_bytes: number; max_hooks: number };
+  modes: { key: TTeamosHookMode; label: string }[];
+  adapters: { key: TTeamosHookAdapter; label: string }[];
+  limits: {
+    rate: string;
+    max_delivery_bytes: number;
+    max_hooks: number;
+    max_records: number;
+    pull_every_minutes: [number, number];
+  };
 };
 
 /** What a hook's form sends. */
@@ -471,6 +519,24 @@ export type TTeamosHookInput = {
   template_id?: string | null;
   mapping?: TTeamosHookMapping;
   paused?: boolean;
+  mode?: TTeamosHookMode;
+  match_key?: string | null;
+  adapter?: TTeamosHookAdapter;
+  records_path?: string | null;
+  signature?: Partial<TTeamosHookSignature> | Record<string, never>;
+  /** Write-only: "" or null removes it. */
+  signing_key?: string | null;
+  /** Write-only: {token} for Notion, {header, value} for a JSON API; null removes them. */
+  credentials?: { token: string } | { header: string; value: string } | null;
+  pull?: Partial<TTeamosHookPull> | Record<string, never>;
+  pending_verification?: null;
+};
+
+/** POST …/hooks/<id>/pull/: what one pull did. */
+export type TTeamosHookPullResult = {
+  counts: Record<TTeamosDeliveryResult, number>;
+  pages: number;
+  error: string | null;
 };
 
 /** A hook with its secret: the answer that adds one or makes a new secret, the only time the secret is shown. */
@@ -480,6 +546,7 @@ export type TTeamosHookWithSecret = { hook: TTeamosHook; secret: string };
 export type TTeamosDelivery = {
   id: string;
   at: string;
+  channel: "push" | "pull";
   status: number;
   result: TTeamosDeliveryResult;
   code: string | null;
@@ -540,7 +607,7 @@ export type TTeamosWorkItemField = {
   field_id: string;
   key: string;
   label: string;
-  type: "text" | "number" | "date" | "choice" | "person" | "checkbox";
+  type: "text" | "number" | "date" | "datetime" | "choice" | "person" | "checkbox";
   options: { id: string; label: string }[];
   /** What a form sends back: text, a number or date as text, an option's or a person's id, true or false. */
   value: string | boolean | null;

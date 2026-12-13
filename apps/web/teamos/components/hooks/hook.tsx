@@ -42,6 +42,7 @@ import {
   useHooks,
   when,
 } from "./hooks";
+import { HookSource } from "./source";
 
 const ALL = "all";
 const PAGE = 50;
@@ -100,6 +101,7 @@ function DeliveryDialog({
     ? [
         ["When", when(last.at)],
         ["Result", `${RESULT_LABELS[last.result]} (${last.status})`],
+        ["Came", last.channel === "pull" ? "Pulled by the hook" : "Delivered to the hook"],
         ...(last.reason ? ([["Reason", last.reason]] as [string, string][]) : []),
         ...(last.code ? ([["Code", last.code]] as [string, string][]) : []),
         ["Work item", <WorkItemLink key="item" delivery={last} />],
@@ -220,8 +222,8 @@ export function DeliveryLog({
           </h3>
           <p className="text-body-sm-regular text-secondary">
             {data
-              ? `${plural(data.counts.created, "work item")} created, ${data.counts.updated} updated, ${plural(data.counts.refused, "delivery", "deliveries")} refused.`
-              : "Each delivery with its result, newest first."}{" "}
+              ? `${plural(data.counts.created, "work item")} created, ${data.counts.updated} updated, ${plural(data.counts.refused, "record")} refused, ${data.counts.ignored} ignored.`
+              : "Each delivery, and each pulled record, with its result, newest first."}{" "}
             Deliveries the rate limit turned away are not logged.
           </p>
         </div>
@@ -236,6 +238,7 @@ export function DeliveryLog({
               { value: "created", label: "Created" },
               { value: "updated", label: "Updated" },
               { value: "refused", label: "Refused" },
+              { value: "ignored", label: "Ignored" },
             ]}
           />
           <Button variant="secondary" size="sm" stretch="auto" label="Reload" onClick={() => void reload()} />
@@ -248,8 +251,8 @@ export function DeliveryLog({
           head={["When", "Result", "Work item", "External id", "Reason", ""]}
           empty={
             result === ALL
-              ? "No deliveries yet: send one to the hook's address with its secret."
-              : `No ${RESULT_LABELS[result].toLowerCase()} deliveries.`
+              ? "Nothing yet: send a delivery to the hook's address, or pull its source."
+              : `No ${RESULT_LABELS[result].toLowerCase()} records.`
           }
         >
           {shown.map((delivery) => (
@@ -259,6 +262,7 @@ export function DeliveryLog({
                 <span className="flex items-center gap-2 whitespace-nowrap">
                   <Badge variant={RESULT_BADGES[delivery.result]} size="sm" label={RESULT_LABELS[delivery.result]} />
                   <span className="text-tertiary">{delivery.status}</span>
+                  {delivery.channel === "pull" && <Badge variant="neutral" size="sm" label="Pulled" />}
                 </span>
               </td>
               <td className={cell}>
@@ -412,8 +416,10 @@ export function TeamosHookPage({
           </dd>
           <dt className="text-tertiary">Secret</dt>
           <dd className="text-primary">
-            Ends in …{hook.secret_hint}, made {renderFormattedDate(hook.secret_made_at)}. Sent as "Authorization:
-            Bearer" or in X-TeamOS-Secret; it was shown once, when it was made.
+            Ends in …{hook.secret_hint}, made {renderFormattedDate(hook.secret_made_at)}.{" "}
+            {hook.adapter === "notion" || "header" in hook.signature
+              ? "Not used: this hook checks a signature instead (Source, below)."
+              : 'Sent as "Authorization: Bearer" or in X-TeamOS-Secret; it was shown once, when it was made.'}
           </dd>
           <dt className="text-tertiary">Template</dt>
           <dd className={hook.template_removed ? "text-danger-primary" : "text-primary"}>
@@ -435,6 +441,13 @@ export function TeamosHookPage({
           <Mapping data={data} hookId={hook.id} />
         </div>
       </section>
+      <HookSource
+        workspaceSlug={workspaceSlug}
+        projectId={projectId}
+        data={data}
+        hook={hook}
+        refresh={() => mutate()}
+      />
       <DeliveryLog workspaceSlug={workspaceSlug} projectId={projectId} hookId={hook.id} />
       {actions.dialogs}
     </div>

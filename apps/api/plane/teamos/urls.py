@@ -13,6 +13,7 @@ from .tasks_project import TasksProjectEndpoint
 from .admin import AdminSetup
 from .dashboards import DashboardDetail, DashboardList, WidgetData, WidgetDetail, WidgetList
 from .intake_hooks import HookDeliveries, HookDelivery, HookDeliveryDetail, HookDetail, HookList, HookSecret
+from .intake_pull import HookPull
 from .notify import NotificationPrefs, Notifications, NotificationsRead
 from .task_rules import RunRules
 from . import task_notices  # noqa: F401  (its jobs join "Run the rules now" in this process too)
@@ -120,6 +121,11 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/hooks/<uuid:hook_id>/secret/",
         HookSecret.as_view(),
         name="teamos-hook-secret",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/hooks/<uuid:hook_id>/pull/",
+        HookPull.as_view(),
+        name="teamos-hook-pull",
     ),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/hooks/<uuid:hook_id>/deliveries/",

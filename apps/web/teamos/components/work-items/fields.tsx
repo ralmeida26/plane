@@ -26,12 +26,14 @@ import { IssueDetailSidebarGroup } from "@/components/issues/issue-detail/sideba
 import { toTeamosError } from "@/teamos/services/api.service";
 import { TeamosWorkItemsService } from "@/teamos/services/work-items.service";
 import type { TTeamosWorkItemField } from "@/teamos/types";
+import { inputType } from "@/teamos/components/field-input";
 
 const service = new TeamosWorkItemsService();
 const ICONS = {
   text: TextOutline,
   number: HashOutline,
   date: CalendarOutline,
+  datetime: CalendarOutline,
   choice: DropdownOutline,
   person: UserOutline,
   checkbox: ToggleOnOutline,
@@ -90,7 +92,7 @@ function FieldValue({
       aria-label={field.label}
       className={control}
       disabled={disabled}
-      type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+      type={inputType(field.type)}
       placeholder="—"
       value={shown}
       onChange={(event) => setDraft(event.target.value)}
