@@ -18,6 +18,9 @@
 import useSWR from "swr";
 import { EUserPermissions } from "@plane/constants";
 import { Badge } from "@makeplane/propel/components/badge";
+import { setToast } from "@plane/blocks/toast";
+import { useMember } from "@/hooks/store/use-member";
+import { toTeamosError } from "@/teamos/services/api.service";
 import { TeamosMembersService } from "@/teamos/services/members.service";
 
 const service = new TeamosMembersService();
@@ -53,6 +56,25 @@ export function useTeamosAdminRules(workspaceSlug: string, role: EUserPermission
   return { canManage: isSuperUser || role !== EUserPermissions.ADMIN, canMakeAdmin: isSuperUser };
 }
 
+/** Reactivate a deactivated member, with a toast, then read Plane's members again. */
+export function useTeamosReactivate() {
+  const {
+    workspace: { fetchWorkspaceMembers },
+  } = useMember();
+  return async (workspaceSlug: string, userId: string, name: string) => {
+    try {
+      await service.reactivate(workspaceSlug, userId);
+      setToast({
+        type: "success",
+        title: "Member reactivated",
+        message: `${name} can sign in to the workspace again.`,
+      });
+    } catch (error) {
+      setToast({ type: "error", title: "Not reactivated", message: toTeamosError(error).message });
+    }
+    await fetchWorkspaceMembers(workspaceSlug).catch(() => undefined);
+  };
+}
 
 /** Whether this member's place is locked: they are an instance admin. */
 export function useTeamosLockedMember(workspaceSlug: string, userId: string): boolean {

@@ -95,8 +95,8 @@ def refused(email, reason_code, expired=None):
         "admin of the workspace to invite this address, then sign up with it.",
         NOT_A_MEMBER: f"{email} has an account, but it is not a member of a workspace and has not been invited. "
         "Ask an admin of the workspace to invite this address.",
-        NOT_A_MEMBER_ANY_MORE: f"{email} is no longer a member of the workspace. To come back, ask an admin of the "
-        "workspace to invite this address again.",
+        NOT_A_MEMBER_ANY_MORE: f"{email} is no longer an active member of the workspace and cannot sign in. To come "
+        "back, ask an admin of the workspace to reactivate this member.",
     }
     return 400, {
         "error_code": 5015,
