@@ -664,13 +664,16 @@ export type TTeamosWidgetFilters = {
   overdue: boolean;
 };
 
+/** A widget's settings: the filters, and the options of its kind (widgets.Option), by their key. */
+export type TTeamosWidgetConfig = TTeamosWidgetFilters & Record<string, unknown>;
+
 /** A widget of a dashboard, its settings and its place. */
 export type TTeamosWidget = {
   id: string;
   kind: string;
   kind_label: string;
   title: string;
-  config: TTeamosWidgetFilters;
+  config: TTeamosWidgetConfig;
   position: number;
   width: number;
   height: number;
@@ -694,8 +697,32 @@ export type TTeamosDashboard = {
   widgets?: TTeamosWidget[];
 };
 
-/** A kind of widget (widgets.KINDS): its name, what it shows, and the size it starts at. */
-export type TTeamosWidgetKind = { kind: string; label: string; description: string; width: number; height: number };
+/** A value an option of a widget kind takes. */
+export type TTeamosOptionValue = string | number | boolean;
+
+/** An option of a widget kind, offered as its choices (a yes or no when they are true and false). */
+export type TTeamosWidgetOption = {
+  key: string;
+  label: string;
+  hint: string;
+  default: TTeamosOptionValue;
+  choices: { id: TTeamosOptionValue; label: string }[];
+};
+
+/** A kind of widget (widgets.KINDS): its name, what it shows, the size it starts at, whether it takes the work
+ * item filters, and its own options. */
+export type TTeamosWidgetKind = {
+  kind: string;
+  label: string;
+  description: string;
+  width: number;
+  height: number;
+  filters: boolean;
+  options: TTeamosWidgetOption[];
+};
+
+/** A dashboard template (dashboard_templates.py) a new dashboard may start from. */
+export type TTeamosDashboardTemplate = { id: string; name: string; description: string; widget_count: number };
 
 /** What the dashboard and widget editors offer. */
 export type TTeamosDashboardChoices = {
@@ -711,7 +738,10 @@ export type TTeamosDashboardChoices = {
 };
 
 /** GET …/dashboards/. */
-export type TTeamosDashboards = TTeamosDashboardChoices & { dashboards: TTeamosDashboard[] };
+export type TTeamosDashboards = TTeamosDashboardChoices & {
+  dashboards: TTeamosDashboard[];
+  templates: TTeamosDashboardTemplate[];
+};
 
 /** GET …/dashboards/<id>/. */
 export type TTeamosDashboardDetail = TTeamosDashboardChoices & { dashboard: TTeamosDashboard };
@@ -724,22 +754,88 @@ export type TTeamosDashboardInput = {
   /** A project the person is a member of; null: all the projects of whoever is looking. */
   project?: string | null;
   layout?: { id: string; width: number; height: number }[];
+  /** On POST only: start from this template, or as a copy of this dashboard. */
+  template?: string;
+  copy_of?: string;
 };
 
 /** POST or PATCH of a widget. */
 export type TTeamosWidgetInput = {
   kind?: string;
   title?: string;
-  config?: TTeamosWidgetFilters;
+  config?: TTeamosWidgetConfig;
   width?: number;
   height?: number;
 };
 
-/** GET …/widgets/<id>/data/: a number widget's figures, counted for the person looking. */
+/** A count by state group, every group named. */
+export type TTeamosGroupCounts = Record<"backlog" | "unstarted" | "started" | "completed" | "cancelled", number>;
+
+/** A row of a Table widget: a project or an assignee (id null: the unassigned work items). */
+export type TTeamosTableRow = {
+  id: string | null;
+  label: string;
+  identifier?: string;
+  total: number;
+  pending: number;
+  started: number;
+  completed: number;
+  cancelled: number;
+  overdue: number;
+};
+export type TTeamosTableColumn = Exclude<keyof TTeamosTableRow, "id" | "label" | "identifier">;
+
+/** A work item a Work item list widget shows. */
+export type TTeamosListedItem = {
+  id: string;
+  key: string;
+  name: string;
+  project: { id: string; identifier: string };
+  state: { name: string; group: string } | null;
+  priority: string;
+  assignees: string[];
+  target_date: string | null;
+  overdue: boolean;
+};
+
+/** GET …/widgets/<id>/data/: a widget's figures, counted for the person looking, by its kind. */
 export type TTeamosWidgetData = {
   widget: string;
-  kind: string;
-  value: number;
   hidden_projects: number;
   note: string | null;
-};
+} & (
+  | { kind: "count"; value: number }
+  | {
+      kind: "bar";
+      by: "state_group" | "priority" | "assignee" | "project";
+      stack: boolean;
+      groups: { id: keyof TTeamosGroupCounts; label: string }[];
+      bars: { id: string | null; label: string; total: number; counts?: TTeamosGroupCounts }[];
+      more: number;
+      total: number;
+      notes: string[];
+    }
+  | {
+      kind: "line";
+      unit: "day" | "week" | "month";
+      points: string[];
+      series: { id: string; label: string; values: number[] }[];
+      more: number;
+    }
+  | {
+      kind: "table";
+      rows_by: "project" | "assignee";
+      columns: { id: TTeamosTableColumn; label: string }[];
+      rows: TTeamosTableRow[];
+      totals: Record<TTeamosTableColumn, number> | null;
+      more: number;
+      notes: string[];
+    }
+  | { kind: "list"; items: TTeamosListedItem[]; total: number }
+  | {
+      kind: "leaderboard";
+      order: "most" | "least";
+      people: { id: string; name: string; value: number }[];
+      population: number;
+    }
+);
