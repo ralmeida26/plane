@@ -123,8 +123,9 @@ def dashboard_dict(access, dashboard, with_widgets=False, widget_count=None):
 
 
 def editor_choices(access):
-    """What the dashboard and widget editors offer: the kinds, sizes, sharing, the filters' choices, and the
-    projects the person looking is a member of, for the dashboard's project."""
+    """What the dashboard and widget editors offer: the kinds, sizes, sharing, the filters' choices, the projects
+    the person looking is a member of, for the dashboard's project, and the workspace's Date and time fields, for
+    a widget's start and end fields."""
     return {
         "kinds": widgets.kinds_list(),
         "widths": list(WIDTHS),
@@ -134,6 +135,7 @@ def editor_choices(access):
             {"id": p.id, "name": p.name, "identifier": p.identifier}
             for p in widgets.visible_projects(access.user, access.workspace)
         ],
+        "datetime_fields": widgets.datetime_fields(access.workspace),
         **widgets.choices(),
     }
 

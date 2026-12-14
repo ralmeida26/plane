@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from plane.db.models import Issue, IssueActivity, IssueAssignee, Project, ProjectMember, State, Workspace
 from plane.teamos import dashboards, widgets
-from plane.teamos.models import Dashboard, Widget
+from plane.teamos.models import Dashboard, Field, FieldValue, Widget
 
 from .conftest import make_project
 from .harbour import client_for
@@ -301,6 +301,7 @@ class TestWhatWidgetsCount:
             "value": 4,
             "before": None,
             "compared": False,
+            "notes": [],
             "hidden_projects": 0,
             "note": None,
         }
@@ -323,6 +324,7 @@ class TestWhatWidgetsCount:
             "value": 0,
             "before": None,
             "compared": False,
+            "notes": [],
             "hidden_projects": 1,
             "note": None,
         }
@@ -740,7 +742,8 @@ class TestMeasures:
         )
         assert answer.json()["error"] == (
             'Labels: there is no figure "speed". The figures are: total, pending, started, completed, cancelled, '
-            "overdue, average_time, total_time."
+            "overdue, average_time, total_time, counted, field_average, field_total, items, average, team_average, "
+            "difference."
         )
         answer = client_for(jobs["head"]).post(
             widget_url(made["id"]),
@@ -766,3 +769,166 @@ class TestMeasures:
         assert [o["key"] for o in kinds["count"]["options"]] == ["measure", "compare"]
         assert kinds["count"]["figures"] == [] and kinds["leaderboard"]["options"][0]["key"] == "measure"
 
+
+# ---- the time between two Date and time fields, and each assignee against the team ------------------------------
+@pytest.fixture
+def visits(jobs):
+    """The Surveys project's work items with Starts at and Ends at (Date and time fields), minutes between them:
+
+    - A 20 and B 10 (the handler's), C 30 (the head's), G 26 (both of theirs), H 25 (Harper's, who is not in the
+      project), F 40 (no one's): 151 minutes over 6 work items, 25 on average.
+    - D (the head's) has only a start, and I (no one's) ends before it starts: both left out.
+    - E (the handler's) took 15, ending 40 days ago: before the last 30 days.
+    """
+    ws, project = jobs["ws"], jobs["project"]
+    starts = Field.objects.create(workspace=ws, key="starts_at", label="Starts at", type="datetime")
+    ends = Field.objects.create(workspace=ws, key="ends_at", label="Ends at", type="datetime")
+    Field.objects.create(workspace=ws, key="notes", label="Notes", type="text")
+    todo = State.objects.get(project=project, name="To do")
+
+    def item(name, *who):
+        issue = Issue.objects.create(project=project, workspace=ws, name=name, state=todo)
+        for person in who:
+            IssueAssignee.objects.create(issue=issue, assignee=person, project=project, workspace=ws)
+        return issue
+
+    def times(issue, start, minutes=None):
+        FieldValue.objects.create(workspace=ws, issue=issue, field=starts, value_datetime=start)
+        if minutes is not None:
+            end = start + datetime.timedelta(minutes=minutes)
+            FieldValue.objects.create(workspace=ws, issue=issue, field=ends, value_datetime=end)
+
+    issues = {i.name: i for i in Issue.objects.filter(project=project)}
+    head, handler, hr = jobs["head"], jobs["handler"], jobs["hr"]
+    times(issues["A"], ago(2, 5), 20)
+    times(issues["B"], ago(2, 3), 10)
+    times(issues["C"], ago(1, 4), 30)
+    times(issues["D"], ago(0, 1))
+    times(issues["E"], ago(40, 2), 15)
+    times(item("F"), ago(3), 40)
+    times(item("G", head, handler), ago(4), 26)
+    times(item("H", hr), ago(5), 25)
+    times(item("I"), ago(6), -5)
+    return jobs
+
+
+BETWEEN = {"start_field": "starts_at", "end_field": "ends_at"}
+
+
+def on_visits(visits, kind, config, title="T"):
+    made = make(visits["head"], project=str(visits["project"].id))
+    body = {"kind": kind, "title": title, "config": {"period": "30d", **BETWEEN, **config}}
+    answer = client_for(visits["head"]).post(widget_url(made["id"]), body, format="json")
+    assert answer.status_code == 201, answer.json()
+    return made["id"], answer.json()["widget"]["id"]
+
+
+LEFT_OUT = '2 work items are left out: missing "Starts at" and "Ends at", or ending before Starts at.'
+
+
+@pytest.mark.django_db
+class TestTimeBetweenFields:
+    @pytest.mark.parametrize(("measure", "now", "before"), [("field_average", 25, 15), ("field_total", 151, 15)])
+    def test_a_number_against_the_period_before(self, visits, measure, now, before):
+        made, widget = on_visits(visits, "count", {"measure": measure, "compare": True})
+        data = value(visits["head"], made, widget)
+        assert (data["value"], data["before"], data["notes"]) == (now, before, [LEFT_OUT])
+
+    def test_a_leaderboard_of_the_project_members(self, visits):
+        made, widget = on_visits(visits, "leaderboard", {"measure": "field_average"})
+        people = value(visits["head"], made, widget)["people"]
+        assert [(p["id"], p["value"]) for p in people] == [
+            (str(visits["head"].id), 28),
+            (str(visits["handler"].id), 19),
+        ]
+
+    def test_a_table_of_the_times_by_assignee(self, visits):
+        made, widget = on_visits(visits, "table", {"rows": "assignee", "columns": "fields"})
+        data = value(visits["head"], made, widget)
+        assert [c["id"] for c in data["columns"]] == ["counted", "field_average", "field_total"]
+        rows = [(r["label"], r["counted"], r["field_average"], r["field_total"]) for r in data["rows"]]
+        assert rows == [("Handler", 3, 19, 56), ("Head", 2, 28, 56), ("Hr", 1, 25, 25), ("Unassigned", 1, 40, 40)]
+        assert data["totals"] == {"counted": 6, "field_average": 25, "field_total": 151}
+        assert data["notes"] == [widgets.TWICE, LEFT_OUT]
+
+    def test_each_assignee_against_the_team(self, visits):
+        made, widget = on_visits(visits, "table", {"rows": "assignee", "columns": "compare", "time": "field_average"})
+        data = value(visits["head"], made, widget)
+        assert [c["label"] for c in data["columns"]] == ["Work items", "Their average", "Team average", "Difference"]
+        rows = [
+            (r["label"], r["items"], r["average"], r["team_average"], r["difference"], r["verdict"])
+            for r in data["rows"]
+        ]
+        assert rows == [
+            ("Head", 2, 28, 25, 3, "slower"),
+            ("Hr", 1, 25, 25, 0, "same"),
+            ("Handler", 3, 19, 25, 6, "faster"),
+            ("Unassigned", 1, 40, 25, 15, "slower"),
+        ]
+        assert data["totals"] == {
+            "id": None,
+            "label": "Team",
+            "items": 6,
+            "average": 25,
+            "team_average": 25,
+            "difference": None,
+            "verdict": None,
+        }
+        assert "%" not in str(data) and "percent" not in str(data)
+
+    def test_each_assignee_against_the_team_by_time_in_progress(self, jobs):
+        made = make(jobs["head"], project=str(jobs["project"].id))
+        config = in_jobs(jobs, rows="assignee", columns="compare")
+        widget = add(jobs["head"], made["id"], kind="table", title="T", config=config)
+        data = value(jobs["head"], made["id"], widget["id"])
+        rows = [(r["label"], r["items"], r["average"], r["difference"], r["verdict"]) for r in data["rows"]]
+        assert rows == [("Head", 1, 120, 30, "slower"), ("Handler", 2, 75, 15, "faster")]
+        assert data["totals"]["average"] == 90 and data["notes"] == [widgets.TWICE]
+
+    @pytest.mark.parametrize(
+        ("kind", "config", "message"),
+        [
+            ("count", {"measure": "field_average"}, "Start field: choose a Date and time field."),
+            (
+                "count",
+                {"measure": "field_total", **BETWEEN, "start_field": "gone"},
+                'Start field: this workspace has no field "gone".',
+            ),
+            (
+                "leaderboard",
+                {"measure": "field_average", **BETWEEN, "end_field": "notes"},
+                'End field: "Notes" is not a Date and time field; choose one that is.',
+            ),
+            (
+                "table",
+                {"columns": "fields", "start_field": "ends_at", "end_field": "ends_at"},
+                "End field: choose a different field from the start field.",
+            ),
+            (
+                "table",
+                {"columns": "compare", "rows": "project", **BETWEEN},
+                "Each assignee against the team: choose a row per assignee.",
+            ),
+        ],
+    )
+    def test_refused(self, visits, kind, config, message):
+        made = make(visits["head"], project=str(visits["project"].id))
+        body = {"kind": kind, "title": "T", "config": config}
+        answer = client_for(visits["head"]).post(widget_url(made["id"]), body, format="json")
+        assert answer.status_code == 400
+        assert answer.json()["error"] == message
+
+    def test_a_field_retired_since(self, visits):
+        made, widget = on_visits(visits, "count", {"measure": "field_average"})
+        Field.objects.filter(key="ends_at").update(retired_at=timezone.now())
+        data = value(visits["head"], made, widget)
+        assert (data["value"], data["notes"]) == (None, [widgets.FIELDS_GONE])
+
+    def test_the_editor_offers_the_date_and_time_fields(self, visits):
+        choices = client_for(visits["head"]).get(LIST).json()
+        assert choices["datetime_fields"] == [
+            {"key": "ends_at", "label": "Ends at"},
+            {"key": "starts_at", "label": "Starts at"},
+        ]
+        kinds = {k["kind"]: k["fields"] for k in choices["kinds"]}
+        assert kinds["count"] and kinds["table"] and kinds["leaderboard"] and not kinds["bar"]

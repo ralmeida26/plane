@@ -15,12 +15,14 @@ checks them (Kind.clean) and counts (data). Every kind that counts work items ta
 by assignee), the Line chart (created and completed, completed by project, per day, week or month), the Table (by
 project), the Work item list (the work items behind a tile) and the Leaderboard (who has the most, or the fewest).
 
-A figure is a measure of the work items (MEASURES): how many there are, how many were completed, and the time they
-spent in progress, read from Plane's own record of state changes. So a KPI is an ordinary dashboard of these
-widgets pointed at a project, with no widget, page or table of its own: the Number compares its measure with the
-period before, the Leaderboard ranks people by it, the Table puts the measures in columns and the Line chart draws
-them over time. A widget's title, and the label of each figure it shows (Kind.
-figures: a table's columns, a chart's lines), are what its readers read, in the company's own words.
+A figure is a measure of the work items (MEASURES): how many there are, how many were completed, the time they
+spent in progress, read from Plane's own record of state changes, and the time between two of their Date and time
+fields (say Starts at and Ends at), read from the work item template's values. So a KPI is an ordinary dashboard
+of these widgets pointed at a project, with no widget, page or table of its own: the Number compares its measure
+with the period before, the Leaderboard ranks people by it, the Table puts the measures in columns, or each
+assignee's average time beside the team's, and the Line chart draws them over time. A widget's title, and the label
+of each figure it shows (Kind.figures: a table's columns, a chart's lines), are what its readers read, in the
+company's own words.
 Another module may add its own kinds with register().
 """
 
@@ -39,6 +41,7 @@ from django.utils import timezone
 from .errors import TeamosError
 from .permissions import workspace_today
 from .field_values import person_name
+from .models import Field, FieldValue
 from .plane import ROLE, Issue, IssueActivity, IssueAssignee, Project, ProjectMember, State, User
 
 GROUPS = ("backlog", "unstarted", "started", "completed", "cancelled")
@@ -260,6 +263,7 @@ class Kind:
     options: tuple = field(default=())
     filters: bool = True  # whether it counts work items, with the filters every such kind takes
     figures: tuple = field(default=())  # Figure: what it shows, each with a label its readers may rename
+    fields: bool = False  # whether it takes a start and an end field, for the times between two of them
 
     def clean(self, workspace, config, strict=True):
         out = clean_filters(workspace, config, strict) if self.filters else {}
@@ -267,6 +271,10 @@ class Kind:
             out[option.key] = option.clean(config)
         if out.get("compare") and out.get("period") == "all":
             raise invalid("compare", "Compare with the period before: choose a period; All time has none before it.")
+        if out.get("columns") == "compare" and out.get("rows") != "assignee":
+            raise invalid("columns", "Each assignee against the team: choose a row per assignee.")
+        if self.fields:
+            out.update(clean_field_pair(workspace, config, needs_fields(out), strict))
         if self.figures:
             out["labels"] = clean_labels(config, self.figures)
         return out
@@ -318,24 +326,141 @@ def labelled(config, figure_id, usual):
 # completed     how many were completed in the period.
 # average_time  of the work items completed in the period, the mean time each spent in progress.
 # total_time    the time its work items spent in progress during the period, a stretch still open up to now.
+# field_average of the work items whose end field falls in the period, the mean time from their start field to it.
+# field_total   the same times added up.
 # In progress is a state of the started group. Its stretches come from Plane's own record of state changes
-# (IssueActivity, field "state"), so the work items of any project have them. Times are whole minutes.
+# (IssueActivity, field "state"), so the work items of any project have them. The start and end fields are two
+# Date and time fields of the workspace (Field, type datetime), read from the work items' values (FieldValue):
+# a work item missing either value, or ending before it starts, is left out. Times are whole minutes.
 MEASURES = {
     "items": "Work items",
     "completed": "Completed",
     "average_time": "Average time in progress",
     "total_time": "Total time in progress",
+    "field_average": "Average time between two fields",
+    "field_total": "Total time between two fields",
 }
 TIMES = ("average_time", "total_time")
+FIELD_TIMES = ("field_average", "field_total")
+AVERAGES = ("average_time", "field_average")
 MEASURE = Option(
     "measure",
     "Measure",
     tuple(MEASURES.items()),
     "items",
     "Work items: created in the period. Completed, and the average time in progress of those completed: completed "
-    "in it. Total time in progress: spent in it.",
+    "in it. Total time in progress: spent in it. Between two fields: from the start field to the end field, of the "
+    "work items that end in the period.",
 )
 COMPARE = yes_no("compare", "Compare with the period before", "The same length of time just before the period.")
+
+
+# ---- the start and end fields: two Date and time fields of the workspace ----------------------------------
+FIELD_ENDS = (("start_field", "Start field"), ("end_field", "End field"))
+FIELDS_GONE = "Its start or end field is no longer a Date and time field of the workspace: edit the widget."
+
+
+def datetime_fields(workspace):
+    """The workspace's Date and time fields, for the start and end pickers: [{key, label}]."""
+    fields = Field.objects.filter(workspace=workspace, type="datetime", retired_at__isnull=True).order_by("label")
+    return [{"key": f.key, "label": f.label} for f in fields]
+
+
+def needs_fields(config):
+    """Whether these settings count the time between the start and end fields."""
+    return (
+        config.get("measure") in FIELD_TIMES
+        or config.get("columns") == "fields"
+        or (config.get("columns") == "compare" and config.get("time") == "field_average")
+    )
+
+
+def clean_field_pair(workspace, config, needed, strict=True):
+    """{start_field, end_field}: two different Date and time fields of the workspace, by key, each kept only when
+    chosen; required when the settings count the time between them. Kept as they are when the widget is shown (strict False): a field
+    retired since then is reported with its figures (FIELDS_GONE)."""
+    out = {}
+    for key, what in FIELD_ENDS:
+        value = config.get(key) or None
+        if value is not None and not isinstance(value, str):
+            raise invalid(key, f"{what}: the key of a Date and time field.")
+        if value is not None:
+            out[key] = value
+    if not strict:
+        return out
+    for key, what in FIELD_ENDS:
+        value = out.get(key)
+        if value is None:
+            if needed:
+                raise invalid(key, f"{what}: choose a Date and time field.")
+            continue
+        found = Field.objects.filter(workspace=workspace, key=value, retired_at__isnull=True).first()
+        if found is None:
+            raise invalid(key, f'{what}: this workspace has no field "{value}".')
+        if found.type != "datetime":
+            raise invalid(key, f'{what}: "{found.label}" is not a Date and time field; choose one that is.')
+    if out.get("start_field") and out.get("start_field") == out.get("end_field"):
+        raise invalid("end_field", "End field: choose a different field from the start field.")
+    return out
+
+
+def field_pair(workspace, config):
+    """(the start Field, the end Field) of these settings, or None when either is not set or is no longer a
+    Date and time field of the workspace."""
+    keys = (config.get("start_field"), config.get("end_field"))
+    if not all(keys):
+        return None
+    found = {
+        f.key: f
+        for f in Field.objects.filter(workspace=workspace, key__in=keys, type="datetime", retired_at__isnull=True)
+    }
+    return (found[keys[0]], found[keys[1]]) if all(k in found for k in keys) else None
+
+
+def field_values(items, pair):
+    """({work item id: start}, {work item id: end}): the start and end fields' values of these work items."""
+    begun, ended = {}, {}
+    rows = FieldValue.objects.filter(
+        issue_id__in=items.values("id"), field_id__in=[f.id for f in pair], value_datetime__isnull=False
+    )
+    for issue_id, field_id, at in rows.values_list("issue_id", "field_id", "value_datetime"):
+        (begun if field_id == pair[0].id else ended)[issue_id] = at
+    return begun, ended
+
+
+def field_times(items, pair, start, end):
+    """{work item id: minutes from its start field to its end field}, of those whose end falls in the period."""
+    if pair is None:
+        return {}
+    begun, ended = field_values(items, pair)
+    out = {}
+    for issue_id, finish in ended.items():
+        if finish >= end or (start and finish < start):
+            continue
+        began = begun.get(issue_id)
+        if began is not None and finish >= began:
+            out[issue_id] = (finish - began).total_seconds() / 60
+    return out
+
+
+def field_notes(access, items, config):
+    """What the answer says about the times between two fields: the fields gone, or how many work items are
+    left out, having only one of the two values or ending before they start."""
+    if not needs_fields(config):
+        return []
+    pair = config.get("pair")
+    if pair is None:
+        return [FIELDS_GONE]
+    begun, ended = field_values(items, pair)
+    left = len(set(begun) ^ set(ended)) + sum(1 for k, at in ended.items() if k in begun and at < begun[k])
+    if not left:
+        return []
+    names = f'"{pair[0].label}" and "{pair[1].label}"'
+    return [f"{plural_items(left)} left out: missing {names}, or ending before {pair[0].label}."]
+
+
+def plural_items(n):
+    return "1 work item is" if n == 1 else f"{n} work items are"
 
 
 def whole(minutes):
@@ -401,8 +526,11 @@ def minutes_in(spans, start=None, end=None):
     return total / 60
 
 
-def per_item(items, measure, start, end):
-    """{work item id: its value}: 1 for each counted work item, minutes for a time; only those the measure counts."""
+def per_item(items, measure, start, end, pair=None):
+    """{work item id: its value}: 1 for each counted work item, minutes for a time; only those the measure counts.
+    The times between two fields need their pair (field_pair)."""
+    if measure in FIELD_TIMES:
+        return field_times(items, pair, start, end)
     if measure == "items":
         return dict.fromkeys(within(items, "created_at", start, end).values_list("id", flat=True), 1)
     if measure == "completed":
@@ -421,17 +549,17 @@ def per_item(items, measure, start, end):
 def combined(values, measure):
     """The measure of a set of work items, from their values: a count, a total, or a mean (None without any)."""
     values = list(values)
-    if measure == "average_time":
+    if measure in AVERAGES:
         return whole(sum(values) / len(values)) if values else None
-    return whole(sum(values)) if measure == "total_time" else len(values)
+    return whole(sum(values)) if measure in ("total_time", "field_total") else len(values)
 
 
-def measured(items, measure, start, end):
+def measured(items, measure, start, end, pair=None):
     if measure == "items":
         return within(items, "created_at", start, end).count()
     if measure == "completed":
         return completed_within(items, start, end).count()
-    return combined(per_item(items, measure, start, end).values(), measure)
+    return combined(per_item(items, measure, start, end, pair).values(), measure)
 
 
 def by_assignee(items, values):
@@ -447,12 +575,13 @@ def by_assignee(items, values):
 def count_data(access, config):
     """The measure over the period; with compare, also over the same length of time just before it."""
     items, extra = scoped(access, {**config, "period": "all"})
-    now, measure = timezone.now(), config["measure"]
-    out = {"measure": measure, "value": measured(items, measure, *window(config["period"], now)), "before": None}
+    now, measure, pair = timezone.now(), config["measure"], config.get("pair")
+    value = measured(items, measure, *window(config["period"], now), pair)
+    out = {"measure": measure, "value": value, "before": None}
     earlier = window_before(config["period"], now) if config["compare"] else None
     if earlier:
-        out["before"] = measured(items, measure, *earlier)
-    return {**out, "compared": earlier is not None, **extra}
+        out["before"] = measured(items, measure, *earlier, pair)
+    return {**out, "compared": earlier is not None, "notes": field_notes(access, items, config), **extra}
 
 
 # ---- Bar chart: work items counted by state, priority, assignee or project -----------------------------
@@ -656,13 +785,37 @@ TIME_COLUMNS = (
     ("average_time", "Average time in progress"),
     ("total_time", "Total time in progress"),
 )
+FIELD_COLUMNS = (
+    ("counted", "Work items"),
+    ("field_average", "Average time"),
+    ("field_total", "Total time"),
+)
+COMPARE_COLUMNS = (
+    ("items", "Work items"),
+    ("average", "Their average"),
+    ("team_average", "Team average"),
+    ("difference", "Difference"),
+)
 TABLE_COLUMNS = Option(
     "columns",
     "Columns",
-    (("states", "Work items by state"), ("measures", "Completed and time in progress")),
+    (
+        ("states", "Work items by state"),
+        ("measures", "Completed and time in progress"),
+        ("fields", "Time between two fields"),
+        ("compare", "Each assignee against the team"),
+    ),
     "states",
-    "By state: its work items created in the period, by their state now. Completed and time in progress: as the "
-    "measures count them.",
+    "By state: its work items created in the period, by their state now. Completed and time in progress, and the "
+    "time between two fields: as the measures count them. Each assignee against the team: their average time "
+    "beside the team's, and how much slower or faster they are.",
+)
+COMPARE_TIME = Option(
+    "time",
+    "Time",
+    (("average_time", "Time in progress"), ("field_average", "Between the two fields")),
+    "average_time",
+    "For Each assignee against the team: the time each work item took.",
 )
 MAX_ROWS = 50
 
@@ -680,14 +833,25 @@ def table_values(groups, overdue):
 
 
 def measure_rows(access, config):
-    """The table with a column per measure (TIME_COLUMNS): each row's work items completed in the period, their
-    average time in progress, and the time its work items spent in progress during the period."""
+    """The table with a column per measure: each row's work items completed in the period, their average time in
+    progress, and the time its work items spent in progress during the period (TIME_COLUMNS); or how many work
+    items end in the period, and their average and total time between the two fields (FIELD_COLUMNS)."""
     items, extra = scoped(access, {**config, "period": "all"})
     start, end = window(config["period"], timezone.now())
-    values = {key: per_item(items, key, start, end) for key, _ in TIME_COLUMNS}
+    by_fields = config["columns"] == "fields"
+    columns = FIELD_COLUMNS if by_fields else TIME_COLUMNS
+    if by_fields:
+        times = field_times(items, config.get("pair"), start, end)
+        values = {"counted": dict.fromkeys(times, 1), "field_average": times, "field_total": times}
+    else:
+        values = {key: per_item(items, key, start, end) for key, _ in TIME_COLUMNS}
+    first = columns[0][0]  # what the rows are ordered by: completed, or counted
 
     def row(chosen):
-        return {key: combined([values[key][i] for i in chosen if i in values[key]], key) for key, _ in TIME_COLUMNS}
+        return {
+            key: combined([values[key][i] for i in chosen if i in values[key]], "completed" if key == first else key)
+            for key, _ in columns
+        }
 
     if config["rows"] == "project":
         mine = defaultdict(set)
@@ -708,23 +872,86 @@ def measure_rows(access, config):
         rows = [{"id": key, "label": names.get(key, "Former member"), **row(found)} for key, found in mine.items()]
         alone = set().union(*values.values()) - set(assignments(items).values_list("issue_id", flat=True))
         tail = [{"id": None, "label": "Unassigned", **row(alone)}] if alone else []
-    rows = sorted(rows, key=lambda r: (-(r["completed"] or 0), -(r["total_time"] or 0), r["label"].lower()))
+    last = columns[-1][0]
+    rows = sorted(rows, key=lambda r: (-(r[first] or 0), -(r[last] or 0), r["label"].lower()))
     rows, more = rows[:MAX_ROWS], max(0, len(rows) - MAX_ROWS)
     rows += tail
     every = set().union(*values.values())
+    notes = [TWICE] if config["rows"] == "assignee" else []
     return {
         "rows_by": config["rows"],
-        "columns": [{"id": key, "label": labelled(config, key, label)} for key, label in TIME_COLUMNS],
+        "columns": [{"id": key, "label": labelled(config, key, label)} for key, label in columns],
         "rows": rows,
         "totals": row(every) if len(rows) > 1 else None,
         "more": more,
-        "notes": [TWICE] if config["rows"] == "assignee" else [],
+        "notes": notes + field_notes(access, items, config),
+        **extra,
+    }
+
+
+def verdict(average, team):
+    """How an average compares with the team's: slower (more time), faster (less) or the same, in whole minutes."""
+    if average is None or team is None:
+        return None, None
+    difference = average - team
+    return abs(difference), "slower" if difference > 0 else "faster" if difference < 0 else "same"
+
+
+def compare_rows(access, config):
+    """Each assignee against the team: a row per assignee (and one for the unassigned work items), with how many of
+    their work items the time counts, their average time, the team's (every work item counted once) and how much
+    slower or faster they are than it, in minutes; the team's own row last, as the totals."""
+    items, extra = scoped(access, {**config, "period": "all"})
+    start, end = window(config["period"], timezone.now())
+    time = config["time"]
+    values = per_item(items, time, start, end, config.get("pair"))
+    team = combined(values.values(), "average_time")
+
+    def row(key, label, chosen):
+        average = combined([values[i] for i in chosen], "average_time")
+        difference, word = verdict(average, team)
+        return {
+            "id": key,
+            "label": label,
+            "items": len(chosen),
+            "average": average,
+            "team_average": team,
+            "difference": difference,
+            "verdict": word,
+        }
+
+    mine, assigned = defaultdict(list), set()
+    for issue_id, assignee_id in assignments(items).values_list("issue_id", "assignee_id"):
+        assigned.add(issue_id)
+        if issue_id in values:
+            mine[assignee_id].append(issue_id)
+    names = names_of(mine)
+    rows = [row(key, names.get(key, "Former member"), found) for key, found in mine.items()]
+    rows.sort(key=lambda r: (-r["average"], r["label"].lower()))
+    rows, more = rows[:MAX_ROWS], max(0, len(rows) - MAX_ROWS)
+    alone = [i for i in values if i not in assigned]
+    if alone:
+        rows.append(row(None, "Unassigned", alone))
+    totals = None
+    if values:
+        totals = {**row(None, "Team", list(values)), "difference": None, "verdict": None}
+    return {
+        "rows_by": "assignee",
+        "compare": True,
+        "time": time,
+        "columns": [{"id": key, "label": labelled(config, key, label)} for key, label in COMPARE_COLUMNS],
+        "rows": rows,
+        "totals": totals,
+        "more": more,
+        "notes": [TWICE, *field_notes(access, items, config)],
         **extra,
     }
 
 
 def table_data(access, config):
-    if config["columns"] == "measures":
+    if config["columns"] == "compare":
+        return compare_rows(access, config)
+    if config["columns"] in ("measures", "fields"):
         return measure_rows(access, config)
     items, extra = scoped(access, config)
     late = items.filter(target_date__lt=workspace_today(access.workspace), state__group__in=OPEN_GROUPS)
@@ -833,7 +1060,7 @@ LEADER_SIZE = Option("limit", "People", ((3, "3"), (5, "5"), (10, "10")), 3)
 def leaderboard_data(access, config):
     """The members (not guests) of the projects it counts, each with the measure of the work items assigned to
     them; someone with none counts 0, so the fewest first shows who has the least on their plate. For the average
-    time, someone with no work item completed has no figure and is left out."""
+    time, someone with no work item completed (or none with both fields) has no figure and is left out."""
     items, extra = scoped(access, {**config, "period": "all"})
     measure = config["measure"]
     people = (
@@ -846,7 +1073,8 @@ def leaderboard_data(access, config):
         .values_list("member_id", flat=True)
         .distinct()
     )
-    values = by_assignee(items, per_item(items, measure, *window(config["period"], timezone.now())))
+    values = per_item(items, measure, *window(config["period"], timezone.now()), config.get("pair"))
+    values = by_assignee(items, values)
     names = names_of(set(people))
     rows = [{"id": key, "name": name, "value": combined(values.get(key, []), measure)} for key, name in names.items()]
     rows = [row for row in rows if row["value"] is not None]
@@ -857,6 +1085,7 @@ def leaderboard_data(access, config):
         "measure": measure,
         "people": rows[: config["limit"]],
         "population": len(rows),
+        "notes": field_notes(access, items, config),
         **extra,
     }
 
@@ -875,11 +1104,13 @@ for _kind in (
         key="count",
         label="Number",
         description="One figure of the work items that match its filters, for whoever is looking: how many, how "
-        "many were completed, or their time in progress; against the period before if you like.",
+        "many were completed, their time in progress, or the time between two of their fields; against the period "
+        "before if you like.",
         width=3,
         height=1,
         data=count_data,
         options=(MEASURE, COMPARE),
+        fields=True,
     ),
     Kind(
         key="bar",
@@ -910,14 +1141,18 @@ for _kind in (
         key="table",
         label="Table",
         description="A row per project or per assignee: its work items pending, in progress, completed, "
-        "cancelled and overdue, or completed with their time in progress. Each column's label can be renamed.",
+        "cancelled and overdue, completed with their time in progress, or the time between two of their fields; or "
+        "each assignee's average time against the team's. Each column's label can be renamed.",
         width=12,
         height=2,
         data=table_data,
-        options=(TABLE_ROWS, TABLE_COLUMNS),
+        options=(TABLE_ROWS, TABLE_COLUMNS, COMPARE_TIME),
         # "completed" is a column of both, so its label is one for both.
         figures=tuple(Figure(key, label, () if key == "completed" else ("columns", "states")) for key, label in COLUMNS)
-        + tuple(Figure(key, label, ("columns", "measures")) for key, label in TIME_COLUMNS if key != "completed"),
+        + tuple(Figure(key, label, ("columns", "measures")) for key, label in TIME_COLUMNS if key != "completed")
+        + tuple(Figure(key, label, ("columns", "fields")) for key, label in FIELD_COLUMNS)
+        + tuple(Figure(key, label, ("columns", "compare")) for key, label in COMPARE_COLUMNS),
+        fields=True,
     ),
     Kind(
         key="list",
@@ -932,11 +1167,12 @@ for _kind in (
         key="leaderboard",
         label="Leaderboard",
         description="The members of its projects ranked by a measure of the work items assigned to them: the "
-        "most, or the fewest, work items, completed, or time in progress.",
+        "most, or the fewest, work items, completed, time in progress, or time between two fields.",
         width=4,
         height=2,
         data=leaderboard_data,
         options=(MEASURE, LEADER_ORDER, LEADER_SIZE),
+        fields=True,
     ),
 ):
     register(_kind)
@@ -958,6 +1194,7 @@ def kinds_list():
             "width": k.width,
             "height": k.height,
             "filters": k.filters,
+            "fields": k.fields,
             "options": [option.as_dict() for option in k.options],
             "figures": [figure.as_dict() for figure in k.figures],
         }
@@ -988,4 +1225,6 @@ def data(access, widget):
     if kind.filters:
         project_id = widget.dashboard.project_id
         config["projects"] = [str(project_id)] if project_id else []
+    if kind.fields:
+        config["pair"] = field_pair(access.workspace, config)
     return {"widget": widget.id, "kind": kind.key, **kind.data(access, config)}

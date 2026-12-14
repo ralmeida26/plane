@@ -876,6 +876,9 @@ export type TTeamosWidgetKind = {
   width: number;
   height: number;
   filters: boolean;
+  /** Whether it takes a start and an end field (config.start_field, config.end_field), for the times between two
+   * Date and time fields. */
+  fields: boolean;
   options: TTeamosWidgetOption[];
   /** What it shows that its readers may name (a table's columns, a chart's lines), each shown only while the
    * option `when` names has that value. */
@@ -885,9 +888,9 @@ export type TTeamosWidgetKind = {
 /** A figure a widget shows and its usual label (widgets.Figure); config.labels renames it. */
 export type TTeamosWidgetFigure = { id: string; label: string; when: { key: string; value: unknown } | null };
 
-/** What a figure is (widgets.MEASURES): how many work items, how many completed, or their time in progress, in
- * whole minutes. */
-export type TTeamosMeasure = "items" | "completed" | "average_time" | "total_time";
+/** What a figure is (widgets.MEASURES): how many work items, how many completed, their time in progress, or the
+ * time between their start and end fields, in whole minutes. */
+export type TTeamosMeasure = "items" | "completed" | "average_time" | "total_time" | "field_average" | "field_total";
 
 /** A dashboard template (dashboard_templates.py) a new dashboard may start from. */
 export type TTeamosDashboardTemplate = { id: string; name: string; description: string; widget_count: number };
@@ -903,6 +906,8 @@ export type TTeamosDashboardChoices = {
   assignees: { id: string; label: string }[];
   state_groups: string[];
   priorities: string[];
+  /** The workspace's Date and time fields, for a widget's start and end fields. */
+  datetime_fields: { key: string; label: string }[];
 };
 
 /** GET …/dashboards/. */
@@ -948,13 +953,23 @@ export type TTeamosTableColumn =
   | "cancelled"
   | "overdue"
   | "average_time"
-  | "total_time";
+  | "total_time"
+  | "counted"
+  | "field_average"
+  | "field_total"
+  | "items"
+  | "average"
+  | "team_average"
+  | "difference";
 /** A row of a Table widget: the figures of its columns (by state, or the measures; a time in minutes, null with
  * nothing to average). */
 export type TTeamosTableRow = {
   id: string | null;
   label: string;
   identifier?: string;
+  /** Each assignee against the team: slower (more time than the team's average), faster or the same; the
+   * difference is in minutes, never a percentage. */
+  verdict?: "slower" | "faster" | "same" | null;
 } & Partial<Record<TTeamosTableColumn, number | null>>;
 
 /** A work item a Work item list widget shows. */
@@ -976,7 +991,14 @@ export type TTeamosWidgetData = {
   hidden_projects: number;
   note: string | null;
 } & (
-  | { kind: "count"; measure: TTeamosMeasure; value: number | null; before: number | null; compared: boolean }
+  | {
+      kind: "count";
+      measure: TTeamosMeasure;
+      value: number | null;
+      before: number | null;
+      compared: boolean;
+      notes: string[];
+    }
   | {
       kind: "bar";
       by: "state_group" | "priority" | "assignee" | "project";
@@ -1001,7 +1023,9 @@ export type TTeamosWidgetData = {
       rows_by: "project" | "assignee";
       columns: { id: TTeamosTableColumn; label: string }[];
       rows: TTeamosTableRow[];
-      totals: Partial<Record<TTeamosTableColumn, number | null>> | null;
+      /** Each assignee against the team: its totals are the team's row. */
+      compare?: boolean;
+      totals: (Partial<Record<TTeamosTableColumn, number | null>> & { label?: string }) | null;
       more: number;
       notes: string[];
     }
@@ -1012,5 +1036,6 @@ export type TTeamosWidgetData = {
       measure: TTeamosMeasure;
       people: { id: string; name: string; value: number }[];
       population: number;
+      notes: string[];
     }
 );

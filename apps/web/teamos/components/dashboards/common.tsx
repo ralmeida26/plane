@@ -58,11 +58,25 @@ function periodNote(kind: TTeamosWidgetKind | undefined, config: TTeamosWidgetCo
       : "The chart runs over this period.";
   if (kind?.kind === "table" && config.columns === "measures")
     return "Work items completed in it, and time in progress during it.";
+  if (kind?.kind === "table" && config.columns === "compare")
+    return config.time === "field_average" ? "Work items that end in it." : "Work items completed in it.";
+  if (kind?.kind === "table" && config.columns === "fields") return "Work items that end in it.";
   const measure = config.measure as TTeamosMeasure | undefined;
+  if (measure === "field_average" || measure === "field_total") return "Work items that end in it.";
   if (measure === "completed" || measure === "average_time") return "Work items completed in it.";
   if (measure === "total_time") return "Time in progress during it.";
   return "Work items created in it.";
 }
+
+/** Whether these settings count the time between a start and an end field (widgets.needs_fields). */
+const needsFields = (config: TTeamosWidgetConfig) =>
+  config.measure === "field_average" ||
+  config.measure === "field_total" ||
+  config.columns === "fields" ||
+  (config.columns === "compare" && config.time === "field_average");
+
+/** An option shown only with some settings: a table's Time, only for each assignee against the team. */
+const optionShown = (key: string, config: TTeamosWidgetConfig) => key !== "time" || config.columns === "compare";
 
 /** A kind's options at their defaults. */
 const defaultsOf = (kind: TTeamosWidgetKind | undefined): Record<string, unknown> =>
@@ -378,30 +392,58 @@ export function WidgetDialog({
         value={form.title}
         onChange={(event) => setForm((f) => ({ ...f, title: event.target.value }))}
       />
-      {(kind?.options ?? []).map((option) =>
-        typeof option.default === "boolean" ? (
-          <CheckboxField
-            key={option.key}
-            size="md"
-            label={option.label}
-            description={option.hint || undefined}
-            checked={config[option.key] === true}
-            onCheckedChange={(on) => setConfig({ [option.key]: on === true })}
-          />
-        ) : (
-          <SelectField<string>
-            key={option.key}
-            label={option.label}
-            width="fit"
-            size="md"
-            description={option.hint || undefined}
-            value={String(config[option.key] ?? option.default)}
-            onValueChange={(value) =>
-              setConfig({ [option.key]: option.choices.find((c) => String(c.id) === value)?.id ?? option.default })
-            }
-            options={option.choices.map((c) => ({ value: String(c.id), label: c.label }))}
-          />
-        )
+      {(kind?.options ?? [])
+        .filter((option) => optionShown(option.key, config))
+        .map((option) =>
+          typeof option.default === "boolean" ? (
+            <CheckboxField
+              key={option.key}
+              size="md"
+              label={option.label}
+              description={option.hint || undefined}
+              checked={config[option.key] === true}
+              onCheckedChange={(on) => setConfig({ [option.key]: on === true })}
+            />
+          ) : (
+            <SelectField<string>
+              key={option.key}
+              label={option.label}
+              width="fit"
+              size="md"
+              description={option.hint || undefined}
+              value={String(config[option.key] ?? option.default)}
+              onValueChange={(value) =>
+                setConfig({ [option.key]: option.choices.find((c) => String(c.id) === value)?.id ?? option.default })
+              }
+              options={option.choices.map((c) => ({ value: String(c.id), label: c.label }))}
+            />
+          )
+        )}
+      {kind?.fields && needsFields(config) && (
+        <div className="flex flex-wrap gap-4">
+          {(
+            [
+              ["start_field", "Start field", "When each work item starts."],
+              ["end_field", "End field", "When it ends: a work item counts in the period it ends in."],
+            ] as const
+          ).map(([key, label, hint]) => (
+            <SelectField<string>
+              key={key}
+              label={label}
+              width="fit"
+              size="md"
+              placeholder="Choose a Date and time field"
+              description={
+                choices.datetime_fields.length
+                  ? hint
+                  : "This workspace has no Date and time field yet: add one to a work item template."
+              }
+              value={typeof config[key] === "string" ? (config[key] as string) : undefined}
+              onValueChange={(value) => setConfig({ [key]: value ?? null })}
+              options={choices.datetime_fields.map((f) => ({ value: f.key, label: f.label }))}
+            />
+          ))}
+        </div>
       )}
       {shownFigures.length > 0 && (
         <fieldset className="flex flex-col gap-2">

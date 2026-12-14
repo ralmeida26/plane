@@ -10,7 +10,7 @@ import { LineChart } from "@plane/blocks/charts/line-chart";
 import { CHART_COLOR_PALETTES, STATE_GROUPS } from "@plane/constants";
 import { renderFormattedDate } from "@plane/utils";
 import { PRIORITY_LABELS, plural } from "@/teamos/components/format";
-import type { TTeamosGroupCounts, TTeamosMeasure, TTeamosWidgetData } from "@/teamos/types";
+import type { TTeamosGroupCounts, TTeamosMeasure, TTeamosTableRow, TTeamosWidgetData } from "@/teamos/types";
 
 /** How each kind of widget draws its figures (widgets.py computes them, for the person looking). A chart can be
  * turned into the table of its figures, which is also what a screen reader is offered. */
@@ -45,7 +45,7 @@ const small = "text-body-xs-regular text-tertiary";
 /** "45m", "1h 05m": a time in whole minutes. */
 export const duration = (minutes: number) =>
   minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
-const TIMES = new Set(["average_time", "total_time"]);
+const TIMES = new Set(["average_time", "total_time", "field_average", "field_total", "average", "team_average"]);
 /** A figure in words: a time as a duration, a count as a number, nothing as a dash. */
 const figure = (value: number | null | undefined, id: string) =>
   value == null ? "—" : TIMES.has(id) ? duration(value) : fmt(value);
@@ -54,7 +54,16 @@ export const MEASURE_WORDS: Record<TTeamosMeasure, string> = {
   completed: "Completed",
   average_time: "Average time in progress",
   total_time: "Total time in progress",
+  field_average: "Average time between two fields",
+  field_total: "Total time between two fields",
 };
+
+/** Each assignee against the team, in words: "4m slower", "2m faster", "Same as the team"; never a percentage. */
+export function compared(row: TTeamosTableRow): string {
+  if (!row.verdict || row.difference == null) return "—";
+  return row.verdict === "same" ? "Same as the team" : `${duration(row.difference)} ${row.verdict}`;
+}
+const VERDICT_COLORS = { slower: "text-danger-primary", faster: "text-success-primary", same: "" };
 const th = "border-b border-subtle px-2 py-1 text-left text-body-xs-medium text-secondary";
 const td = "border-b border-subtle px-2 py-1 text-body-xs-regular text-primary";
 
@@ -144,6 +153,7 @@ export function CountView({ title, data }: { title: string; data: TData<"count">
         {shown}
       </p>
       {data.compared && <Change data={data} />}
+      <Notes lines={data.notes ?? []} />
     </div>
   );
 }
@@ -337,14 +347,20 @@ export function TableView({
                   )}
                   {row.identifier && <span className={`${small} ml-1`}>{row.identifier}</span>}
                 </th>
-                {data.columns.map((c) => (
-                  <td
-                    key={c.id}
-                    className={`${td} text-right tabular-nums ${c.id === "overdue" && row.overdue ? "text-danger-primary" : ""}`}
-                  >
-                    {figure(row[c.id] ?? (TIMES.has(c.id) ? null : 0), c.id)}
-                  </td>
-                ))}
+                {data.columns.map((c) =>
+                  c.id === "difference" ? (
+                    <td key={c.id} className={`${td} text-right tabular-nums ${VERDICT_COLORS[row.verdict ?? "same"]}`}>
+                      {compared(row)}
+                    </td>
+                  ) : (
+                    <td
+                      key={c.id}
+                      className={`${td} text-right tabular-nums ${c.id === "overdue" && row.overdue ? "text-danger-primary" : ""}`}
+                    >
+                      {figure(row[c.id] ?? (TIMES.has(c.id) ? null : 0), c.id)}
+                    </td>
+                  )
+                )}
               </tr>
             ))}
             {!data.rows.length && (
@@ -359,13 +375,13 @@ export function TableView({
           </tbody>
           {data.totals && (
             <tfoot>
-              <tr aria-label="All">
+              <tr aria-label={data.compare ? "Team" : "All"}>
                 <th scope="row" className={`${td} text-left text-body-xs-medium`}>
-                  {data.rows_by === "project" ? "All projects" : "All work items"}
+                  {data.compare ? "Team" : data.rows_by === "project" ? "All projects" : "All work items"}
                 </th>
                 {data.columns.map((c) => (
                   <td key={c.id} className={`${td} text-right text-body-xs-medium tabular-nums`}>
-                    {figure(data.totals?.[c.id] ?? (TIMES.has(c.id) ? null : 0), c.id)}
+                    {c.id === "difference" ? "" : figure(data.totals?.[c.id] ?? (TIMES.has(c.id) ? null : 0), c.id)}
                   </td>
                 ))}
               </tr>
@@ -450,9 +466,12 @@ export function LeaderboardView({ title, data }: { title: string; data: TData<"l
         <p className={small}>
           {data.measure === "average_time"
             ? "None of its members has a work item completed in the period."
-            : "Its projects have no members to rank."}
+            : data.measure === "field_average"
+              ? "None of its members has a work item with both fields ending in the period."
+              : "Its projects have no members to rank."}
         </p>
       )}
+      <Notes lines={data.notes ?? []} />
       <p className={small}>
         {`${data.measure === "items" ? "Work items assigned" : `${MEASURE_WORDS[data.measure]}, of their work items`}, ${data.order === "most" ? "the most" : "the fewest"} first, among ${plural(data.population, "member")} of its projects.`}
       </p>
